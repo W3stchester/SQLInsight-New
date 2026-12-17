@@ -10,7 +10,7 @@ export default function ModelPerformance({
 }) {
   return (
     <section id="model">
-      <Card className="p-5 sm:p-6">
+      <Card className="p-5">
         <SectionHeader
           eyebrow="Classifier"
           title="Model Performance"
@@ -22,22 +22,22 @@ export default function ModelPerformance({
               : 'Evaluation metrics'
           }
           right={
-            <span className="inline-flex items-center gap-2 rounded-full border border-brand-500/30 bg-brand-500/10 px-3 py-1.5 text-xs font-medium text-brand-300">
-              <BrainCircuit className="h-4 w-4" />
+            <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#93c5fd]">
+              <BrainCircuit className="h-4 w-4 text-[#3b82f6]" />
               {model?.model ?? 'LogisticRegression'}
             </span>
           }
         />
 
         {!model ? (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
             <Skeleton className="h-40 w-full lg:col-span-2" />
             <Skeleton className="h-40 w-full" />
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
             {/* Headline metrics + experiment comparison */}
-            <div className="space-y-5 lg:col-span-2">
+            <div className="space-y-4 lg:col-span-2">
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <Metric label="Accuracy" value={model.headline.accuracy} />
                 <Metric label="Precision" value={model.headline.precision} />
@@ -46,7 +46,7 @@ export default function ModelPerformance({
               </div>
 
               <div>
-                <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.04em] text-[#647084]">
                   Experiment comparison
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -58,7 +58,7 @@ export default function ModelPerformance({
                     recall={model.experiment_1.recall}
                     f1={model.experiment_1.f1}
                     samples={model.experiment_1.samples}
-                    accent="brand"
+                    accent="blue"
                   />
                   <ExperimentBlock
                     title="Experiment 2"
@@ -68,16 +68,16 @@ export default function ModelPerformance({
                     recall={model.experiment_2_unseen.recall}
                     f1={model.experiment_2_unseen.f1}
                     samples={model.experiment_2_unseen.samples}
-                    accent="emerald"
+                    accent="mint"
                   />
                 </div>
               </div>
 
-              <div className="flex items-start gap-2 rounded-xl border border-white/5 bg-white/[0.02] p-3 text-xs text-slate-400">
-                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-400" />
+              <div className="flex items-start gap-2 rounded-md border border-[rgba(148,163,184,0.13)] bg-[#0e121a] p-3 text-[12px] text-[#8b95a7]">
+                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#38bdf8]" />
                 <span>
                   Outperforms the thesis baseline{' '}
-                  <span className="font-semibold text-slate-300">
+                  <span className="font-semibold text-[#cbd5e1]">
                     (84.51% → 90.35%
                   </span>{' '}
                   on unseen data), demonstrating strong generalisation beyond the
@@ -89,10 +89,10 @@ export default function ModelPerformance({
             {/* Confusion matrix */}
             <div>
               <div className="mb-2 flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#647084]">
                   Confusion Matrix
                 </span>
-                <span className="text-[10px] text-slate-600">
+                <span className="font-mono text-[11px] text-[#647084]">
                   Exp 1 · {compactNumber(model.experiment_1.samples)} test
                 </span>
               </div>
@@ -107,11 +107,11 @@ export default function ModelPerformance({
 
 function Metric({ label, value }: { label: string; value: number }) {
   return (
-    <div className="rounded-xl border border-white/5 bg-gradient-to-br from-brand-500/[0.07] to-transparent p-3.5">
-      <div className="text-xs font-medium text-slate-400">{label}</div>
-      <div className="mt-1 text-2xl font-extrabold tabular-nums text-white">
+    <div className="rounded-md border border-[rgba(148,163,184,0.13)] bg-[#0e121a] p-3.5">
+      <div className="text-[12px] font-medium text-[#8b95a7]">{label}</div>
+      <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#f1f5f9]">
         {value.toFixed(2)}
-        <span className="text-sm font-semibold text-brand-300">%</span>
+        <span className="text-sm font-medium text-[#38bdf8]">%</span>
       </div>
     </div>
   )
@@ -134,25 +134,27 @@ function ExperimentBlock({
   recall: number
   f1: number
   samples: number
-  accent: 'brand' | 'emerald'
+  accent: 'blue' | 'mint'
 }) {
-  const ring =
-    accent === 'brand' ? 'ring-brand-500/20' : 'ring-emerald-500/20'
-  const dot = accent === 'brand' ? 'bg-brand-400' : 'bg-emerald-400'
+  const dot = accent === 'blue' ? 'bg-[#38bdf8]' : 'bg-[#10b981]'
   return (
-    <div className={`rounded-xl border border-white/5 bg-white/[0.02] p-4 ring-1 ring-inset ${ring}`}>
-      <div className="flex items-center gap-2">
-        <span className={`h-2 w-2 rounded-full ${dot}`} />
-        <span className="text-sm font-semibold text-white">{title}</span>
+    <div className="rounded-md border border-[rgba(148,163,184,0.13)] bg-[#0e121a] p-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className={`h-2 w-2 rounded-full ${dot}`} />
+          <span className="text-[13.5px] font-semibold text-[#f1f5f9]">
+            {title}
+          </span>
+        </div>
+        <span className="text-[11px] text-[#647084]">{tag}</span>
       </div>
-      <div className="mt-0.5 text-[11px] text-slate-500">{tag}</div>
-      <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
+      <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 text-[12px]">
         <Row k="Accuracy" v={accuracy} />
         <Row k="Precision" v={precision} />
         <Row k="Recall" v={recall} />
         <Row k="F1" v={f1} />
       </div>
-      <div className="mt-3 border-t border-white/5 pt-2 text-[11px] text-slate-500">
+      <div className="mt-3 border-t border-[rgba(148,163,184,0.1)] pt-2 font-mono text-[11px] text-[#647084]">
         {compactNumber(samples)} samples evaluated
       </div>
     </div>
@@ -162,8 +164,8 @@ function ExperimentBlock({
 function Row({ k, v }: { k: string; v: number }) {
   return (
     <div className="flex items-center justify-between">
-      <span className="text-slate-400">{k}</span>
-      <span className="font-semibold tabular-nums text-slate-200">
+      <span className="text-[#8b95a7]">{k}</span>
+      <span className="font-mono font-semibold tabular-nums text-[#f1f5f9]">
         {v.toFixed(2)}%
       </span>
     </div>
@@ -198,27 +200,27 @@ function ConfusionGrid({ cm }: { cm: ConfusionMatrix }) {
     },
   ]
   return (
-    <div className="grid grid-cols-2 gap-2">
+    <div className="grid grid-cols-2 gap-2.5">
       {cells.map((c) => (
         <div
           key={c.label}
-          className={`rounded-xl border p-3 ${
+          className={`rounded-md border p-3 ${
             c.tone === 'good'
-              ? 'border-emerald-500/20 bg-emerald-500/[0.06]'
-              : 'border-rose-500/20 bg-rose-500/[0.06]'
+              ? 'border-[rgba(16,185,129,0.22)] bg-emerald-500/[0.06]'
+              : 'border-[rgba(244,63,94,0.22)] bg-rose-500/[0.06]'
           }`}
         >
           <div
-            className={`text-xl font-extrabold tabular-nums ${
-              c.tone === 'good' ? 'text-emerald-300' : 'text-rose-300'
+            className={`font-mono text-xl font-bold tabular-nums ${
+              c.tone === 'good' ? 'text-[#6ee7b7]' : 'text-[#fda4af]'
             }`}
           >
             {compactNumber(c.value)}
           </div>
-          <div className="mt-0.5 text-[11px] font-medium text-slate-300">
+          <div className="mt-0.5 text-[11.5px] font-semibold text-[#cbd5e1]">
             {c.label}
           </div>
-          <div className="text-[10px] text-slate-500">{c.sub}</div>
+          <div className="text-[10.5px] text-[#647084]">{c.sub}</div>
         </div>
       ))}
     </div>

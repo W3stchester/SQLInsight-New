@@ -28,16 +28,18 @@ function ChartTooltip({
 }) {
   if (!active || !payload || payload.length === 0) return null
   return (
-    <div className="rounded-xl border border-white/10 bg-ink-800/95 px-3 py-2 shadow-card backdrop-blur">
-      <div className="mb-1 text-xs font-semibold text-slate-300">{label}</div>
+    <div className="rounded-md border border-[rgba(148,163,184,0.24)] bg-[#151b26] px-2.5 py-2 shadow-lg">
+      <div className="mb-1 font-mono text-[11px] font-semibold text-[#cbd5e1]">
+        {label}
+      </div>
       {payload.map((p) => (
-        <div key={p.dataKey} className="flex items-center gap-2 text-xs">
+        <div key={p.dataKey} className="flex items-center gap-2 text-[11.5px]">
           <span
-            className="h-2 w-2 rounded-full"
+            className="h-2 w-2 rounded-sm"
             style={{ backgroundColor: p.color }}
           />
-          <span className="text-slate-400">{p.name}</span>
-          <span className="ml-auto font-semibold tabular-nums text-white">
+          <span className="text-[#8b95a7]">{p.name}</span>
+          <span className="ml-auto font-mono font-semibold tabular-nums text-[#f1f5f9]">
             {p.value}
           </span>
         </div>
@@ -52,20 +54,20 @@ export default function ThreatTimeline({
   timeseries: TimeseriesBucket[] | null
 }) {
   return (
-    <section id="timeline">
-      <Card className="p-5 sm:p-6">
+    <section id="timeline" className="h-full">
+      <Card className="flex h-full flex-col p-5">
         <SectionHeader
           eyebrow="Last 24 hours"
           title="Threat Timeline"
           subtitle="Hourly volume of flagged attacks versus normal traffic."
           right={
-            <div className="flex items-center gap-4 text-xs">
-              <span className="inline-flex items-center gap-1.5 text-slate-400">
-                <span className="h-2.5 w-2.5 rounded-full bg-rose-400" />
+            <div className="flex items-center gap-4 text-[12px]">
+              <span className="inline-flex items-center gap-1.5 text-[#8b95a7]">
+                <span className="h-2 w-2 rounded-sm bg-[#f43f5e]" />
                 Attacks
               </span>
-              <span className="inline-flex items-center gap-1.5 text-slate-400">
-                <span className="h-2.5 w-2.5 rounded-full bg-brand-400" />
+              <span className="inline-flex items-center gap-1.5 text-[#8b95a7]">
+                <span className="h-2 w-2 rounded-sm bg-[#38bdf8]" />
                 Normal
               </span>
             </div>
@@ -73,9 +75,9 @@ export default function ThreatTimeline({
         />
 
         {!timeseries ? (
-          <Skeleton className="h-72 w-full" />
+          <Skeleton className="h-64 w-full" />
         ) : (
-          <div className="h-72 w-full">
+          <div className="h-64 w-full flex-1">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart
                 data={timeseries}
@@ -83,28 +85,28 @@ export default function ThreatTimeline({
               >
                 <defs>
                   <linearGradient id="grad-normal" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#a855f7" stopOpacity={0.55} />
-                    <stop offset="100%" stopColor="#a855f7" stopOpacity={0.02} />
+                    <stop offset="0%" stopColor="#38bdf8" stopOpacity={0.38} />
+                    <stop offset="100%" stopColor="#38bdf8" stopOpacity={0.02} />
                   </linearGradient>
                   <linearGradient id="grad-attacks" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#f43f5e" stopOpacity={0.6} />
+                    <stop offset="0%" stopColor="#f43f5e" stopOpacity={0.45} />
                     <stop offset="100%" stopColor="#f43f5e" stopOpacity={0.03} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid
-                  strokeDasharray="3 3"
-                  stroke="rgba(255,255,255,0.05)"
+                  strokeDasharray="2 4"
+                  stroke="rgba(148, 163, 184, 0.12)"
                   vertical={false}
                 />
                 <XAxis
                   dataKey="hour"
-                  tick={{ fill: '#94a3b8', fontSize: 11 }}
+                  tick={{ fill: '#647084', fontSize: 10, fontFamily: 'JetBrains Mono' }}
                   tickLine={false}
-                  axisLine={{ stroke: 'rgba(255,255,255,0.08)' }}
+                  axisLine={{ stroke: 'rgba(148, 163, 184, 0.13)' }}
                   interval={3}
                 />
                 <YAxis
-                  tick={{ fill: '#94a3b8', fontSize: 11 }}
+                  tick={{ fill: '#647084', fontSize: 10, fontFamily: 'JetBrains Mono' }}
                   tickLine={false}
                   axisLine={false}
                   allowDecimals={false}
@@ -112,19 +114,18 @@ export default function ThreatTimeline({
                 />
                 <Tooltip
                   content={<ChartTooltip />}
-                  cursor={{ stroke: 'rgba(168,85,247,0.3)', strokeWidth: 1 }}
+                  cursor={{ stroke: 'rgba(148, 163, 184, 0.4)', strokeDasharray: '3 3', strokeWidth: 1 }}
                 />
-                {/* Normal drawn first (behind), attacks on top for emphasis. */}
                 <Area
                   type="monotone"
                   dataKey="normal"
                   name="Normal"
                   stackId="1"
-                  stroke="#a855f7"
+                  stroke="#38bdf8"
                   strokeWidth={2}
                   fill="url(#grad-normal)"
                   isAnimationActive
-                  animationDuration={700}
+                  animationDuration={500}
                 />
                 <Area
                   type="monotone"
@@ -135,7 +136,7 @@ export default function ThreatTimeline({
                   strokeWidth={2}
                   fill="url(#grad-attacks)"
                   isAnimationActive
-                  animationDuration={700}
+                  animationDuration={500}
                 />
               </AreaChart>
             </ResponsiveContainer>

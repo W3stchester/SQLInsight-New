@@ -5,9 +5,9 @@ export function alertsEnabled(): boolean {
   return raw === '1' || raw === 'true' || raw === 'yes'
 }
 
-function coolingDown(ip: string | null): boolean {
+function coolingDown(): boolean {
   const cooldownSec = Number(process.env.ALERT_COOLDOWN_SECONDS || '60') || 60
-  const key = ip || '_'
+  const key = 'global'
   const nowSec = Date.now() / 1000
   const prev = lastSent.get(key) ?? 0
   if (nowSec - prev < cooldownSec) return true
@@ -16,7 +16,6 @@ function coolingDown(ip: string | null): boolean {
 }
 
 export function sendAlert(event: {
-  source_ip: string | null
   ts?: string
   attack_type: string | null
   query: string
@@ -28,11 +27,10 @@ export function sendAlert(event: {
   if (!smtpUser || !smtpPass || !alertTo) {
     return false
   }
-  if (coolingDown(event.source_ip)) return false
+  if (coolingDown()) return false
 
-  // Log alert notification in server stdout (SMTP transport is omitted in browser sandbox)
   console.info(
-    `[alerts] SQL injection alert (${event.attack_type || 'Unknown'}) from ${event.source_ip || '?'} -> ${alertTo}`,
+    `[alerts] SQL injection alert (${event.attack_type || 'Unknown'}) -> ${alertTo}`,
   )
   return true
 }

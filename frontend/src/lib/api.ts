@@ -53,13 +53,12 @@ export async function postReset(signal?: AbortSignal): Promise<{ status: string;
 
 export async function postScan(
   query: string,
-  sourceIp?: string,
   signal?: AbortSignal,
 ): Promise<ScanEvent> {
   const res = await fetch('/api/scan', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify(sourceIp ? { query, source_ip: sourceIp } : { query }),
+    body: JSON.stringify({ query }),
     signal,
   })
   if (!res.ok) {

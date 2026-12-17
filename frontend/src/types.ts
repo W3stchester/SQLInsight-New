@@ -14,12 +14,6 @@ export interface ScanEvent {
   confidence: number
   verdict: 'Suspicious' | 'Normal' | string
   attack_type: string | null
-  source_ip: string | null
-  country: string | null
-  region: string | null
-  city: string | null
-  lat: number | null
-  lon: number | null
   ts: string
   method: string | null
   path: string | null
@@ -83,17 +77,6 @@ export interface ByType {
   count: number
 }
 
-export interface ByCountry {
-  country: string
-  count: number
-}
-
-export interface TopIp {
-  ip: string
-  count: number
-  country: string
-}
-
 export interface StatsResponse {
   totals: {
     requests: number
@@ -105,8 +88,6 @@ export interface StatsResponse {
   last_24h: { attacks: number }
   timeseries: TimeseriesBucket[]
   by_type: ByType[]
-  by_country: ByCountry[]
-  top_ips: TopIp[]
   model: {
     accuracy: number
     precision: number

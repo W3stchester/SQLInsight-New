@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-/** Glassmorphism card container. */
+/** Single-elevation enterprise panel container. */
 export function Card({
   children,
   className = '',
@@ -11,15 +11,13 @@ export function Card({
   hover?: boolean
 }) {
   return (
-    <div
-      className={`glass rounded-2xl shadow-card ${hover ? 'glass-hover' : ''} ${className}`}
-    >
+    <div className={`panel ${hover ? 'panel-hover' : ''} ${className}`}>
       {children}
     </div>
   )
 }
 
-/** Section heading with an eyebrow label and optional right-aligned slot. */
+/** Section heading with clean title-case hierarchy and optional right-aligned slot. */
 export function SectionHeader({
   eyebrow,
   title,
@@ -32,22 +30,28 @@ export function SectionHeader({
   right?: ReactNode
 }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-      <div>
+    <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0">
         {eyebrow && (
-          <div className="mb-1 text-xs font-semibold uppercase tracking-[0.18em] text-brand-400/80">
+          <div className="mb-0.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#647084]">
             {eyebrow}
           </div>
         )}
-        <h2 className="text-xl font-bold text-white sm:text-2xl">{title}</h2>
-        {subtitle && <p className="mt-1 text-sm text-slate-400">{subtitle}</p>}
+        <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-[#f1f5f9]">
+          {title}
+        </h2>
+        {subtitle && (
+          <p className="mt-1 text-[12.5px] leading-[1.45] text-[#8b95a7]">
+            {subtitle}
+          </p>
+        )}
       </div>
       {right}
     </div>
   )
 }
 
-/** Verdict pill — red for Suspicious, green for Normal. */
+/** Crisp rectangular status badge matching Sql-AiStudio verdict style. */
 export function VerdictBadge({
   verdict,
   size = 'sm',
@@ -56,21 +60,17 @@ export function VerdictBadge({
   size?: 'sm' | 'lg'
 }) {
   const isThreat = verdict === 'Suspicious'
-  const pad = size === 'lg' ? 'px-4 py-1.5 text-sm' : 'px-2.5 py-0.5 text-xs'
+  const pad =
+    size === 'lg' ? 'px-2.5 py-1 text-xs' : 'px-2 py-0.5 text-[11.5px]'
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full font-semibold ${pad} ${
+      className={`inline-flex items-center gap-1.5 rounded font-semibold leading-normal whitespace-nowrap shrink-0 ${pad} ${
         isThreat
-          ? 'bg-rose-500/15 text-rose-300 ring-1 ring-inset ring-rose-500/30'
-          : 'bg-emerald-500/15 text-emerald-300 ring-1 ring-inset ring-emerald-500/30'
+          ? 'bg-rose-500/15 text-rose-300'
+          : 'bg-emerald-500/15 text-emerald-300'
       }`}
     >
-      <span
-        className={`h-1.5 w-1.5 rounded-full ${
-          isThreat ? 'bg-rose-400' : 'bg-emerald-400'
-        }`}
-      />
-      {isThreat ? 'SUSPICIOUS' : 'NORMAL'}
+      {isThreat ? 'Suspicious' : 'Normal'}
     </span>
   )
 }
@@ -79,17 +79,12 @@ export function VerdictBadge({
 export function Skeleton({ className = '' }: { className?: string }) {
   return (
     <div
-      className={`animate-pulse rounded-lg bg-white/5 ${className}`}
-      style={{
-        backgroundImage:
-          'linear-gradient(90deg, rgba(255,255,255,0.03) 25%, rgba(168,85,247,0.08) 50%, rgba(255,255,255,0.03) 75%)',
-        backgroundSize: '200% 100%',
-      }}
+      className={`animate-pulse rounded-md bg-slate-400/10 ${className}`}
     />
   )
 }
 
-/** Soft empty / connecting placeholder. */
+/** Quiet empty / connecting placeholder. */
 export function EmptyState({
   icon,
   title,
@@ -100,10 +95,10 @@ export function EmptyState({
   hint?: string
 }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
-      {icon && <div className="text-slate-500">{icon}</div>}
-      <div className="text-sm font-medium text-slate-300">{title}</div>
-      {hint && <div className="text-xs text-slate-500">{hint}</div>}
+    <div className="flex flex-col items-center justify-center gap-2 py-9 text-center">
+      {icon && <div className="text-[#647084]">{icon}</div>}
+      <div className="text-[13px] font-medium text-[#cbd5e1]">{title}</div>
+      {hint && <div className="text-[12px] text-[#8b95a7]">{hint}</div>}
     </div>
   )
 }

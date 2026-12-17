@@ -6,15 +6,9 @@ export interface StoredEvent {
   confidence: number
   verdict: 'Suspicious' | 'Normal'
   attack_type: string | null
-  source_ip: string | null
   method: string | null
   path: string | null
   user_agent: string | null
-  country: string | null
-  region: string | null
-  city: string | null
-  lat: number | null
-  lon: number | null
   source: string | null
   alerted: 0 | 1
   log_line?: string | null
@@ -64,8 +58,6 @@ export function getStats() {
 
   const buckets = new Map<string, { attacks: number; normal: number }>()
   const typeCounts = new Map<string, number>()
-  const countryCounts = new Map<string, number>()
-  const ipCounts = new Map<string, { count: number; country: string | null }>()
 
   for (const e of events) {
     if (e.prediction === 1) {
@@ -74,16 +66,6 @@ export function getStats() {
 
       const atkType = e.attack_type || 'Unknown'
       typeCounts.set(atkType, (typeCounts.get(atkType) ?? 0) + 1)
-
-      const country = e.country || 'Unknown'
-      countryCounts.set(country, (countryCounts.get(country) ?? 0) + 1)
-
-      const ip = e.source_ip || '?'
-      const prevIp = ipCounts.get(ip)
-      ipCounts.set(ip, {
-        count: (prevIp?.count ?? 0) + 1,
-        country: prevIp?.country ?? e.country ?? null,
-      })
     }
     if (e.alerted === 1) alerts++
 
@@ -117,16 +99,6 @@ export function getStats() {
     .map(([type, count]) => ({ type, count }))
     .sort((a, b) => b.count - a.count)
 
-  const by_country = Array.from(countryCounts.entries())
-    .map(([country, count]) => ({ country, count }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 10)
-
-  const top_ips = Array.from(ipCounts.entries())
-    .map(([ip, info]) => ({ ip, count: info.count, country: info.country ?? 'Unknown' }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 8)
-
   return {
     totals: {
       requests: total,
@@ -138,7 +110,5 @@ export function getStats() {
     last_24h: { attacks: attacks24h },
     timeseries,
     by_type,
-    by_country,
-    top_ips,
   }
 }

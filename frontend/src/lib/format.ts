@@ -41,25 +41,6 @@ export function thousands(n: number): string {
   return new Intl.NumberFormat().format(n)
 }
 
-/**
- * Turn a 2-letter ISO country code into a flag emoji.
- * Falls back to a globe for unknown / "Local" codes.
- */
-export function countryFlag(code: string | null | undefined): string {
-  if (!code) return '🌐'
-  const cc = code.trim().toUpperCase()
-  if (cc.length !== 2 || cc === 'LO') return '🌐'
-  const A = 0x1f1e6
-  const base = 'A'.charCodeAt(0)
-  const chars = [...cc].map((c) => {
-    const idx = c.charCodeAt(0) - base
-    if (idx < 0 || idx > 25) return null
-    return String.fromCodePoint(A + idx)
-  })
-  if (chars.some((c) => c === null)) return '🌐'
-  return chars.join('')
-}
-
 /** Truncate a payload string for display, keeping it readable. */
 export function truncate(s: string, max = 64): string {
   if (s.length <= max) return s

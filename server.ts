@@ -5,7 +5,6 @@ import express, { type Request, type Response } from 'express'
 import { createServer as createViteServer } from 'vite'
 import { alertsEnabled, sendAlert } from './server/alerts.ts'
 import { detect, initDetector, modelLoaded } from './server/detection.ts'
-import { geolocate } from './server/geoip.ts'
 import { clearEvents, getStats, insertEvent, recentEvents } from './server/store.ts'
 
 const VERSION = '1.0.0'
@@ -25,19 +24,9 @@ function readMetrics(): Record<string, unknown> | null {
   }
 }
 
-function formatApacheLogLine(ip: string, method: string, reqPath: string, query: string, userAgent: string): string {
+function formatAccessLogLine(method: string, reqPath: string, query: string, userAgent: string): string {
   const ts = new Date().toUTCString().replace('GMT', '+0000')
-  return `${ip} - - [${ts}] "${method} ${reqPath}?q=${encodeURIComponent(query)} HTTP/1.1" 200 512 "-" "${userAgent}"`
-}
-
-function extractClientIp(req: Request, bodyIp?: unknown): string {
-  if (typeof bodyIp === 'string' && bodyIp.trim()) return bodyIp.trim()
-  const fwd = req.headers['x-forwarded-for']
-  if (typeof fwd === 'string' && fwd.trim()) {
-    return fwd.split(',')[0].trim()
-  }
-  const remote = req.socket.remoteAddress || '127.0.0.1'
-  return remote.startsWith('::ffff:') ? remote.slice(7) : remote
+  return `[${ts}] "${method} ${reqPath}?q=${encodeURIComponent(query)} HTTP/1.1" 200 512 "-" "${userAgent}"`
 }
 
 async function startServer() {
@@ -75,7 +64,6 @@ async function startServer() {
       return
     }
 
-    const sourceIp = extractClientIp(req, data.source_ip)
     const source = typeof data.source === 'string' && data.source ? data.source : 'scanner'
     const method = (typeof data.method === 'string' && data.method ? data.method : 'GET').toUpperCase()
     const userAgent =
@@ -85,25 +73,22 @@ async function startServer() {
     const reqPath = typeof data.path === 'string' && data.path ? data.path : '/search'
 
     const result = await detect(query)
-    const geo = await geolocate(sourceIp)
-    const logLine = formatApacheLogLine(sourceIp, method, reqPath, query, userAgent)
+    const logLine = formatAccessLogLine(method, reqPath, query, userAgent)
 
     let alerted: 0 | 1 = 0
     if (result.prediction === 1) {
-      if (sendAlert({ source_ip: sourceIp, attack_type: result.attack_type, query })) {
+      if (sendAlert({ attack_type: result.attack_type, query })) {
         alerted = 1
       }
     }
 
     const saved = insertEvent({
       ...result,
-      source_ip: sourceIp,
       method,
       path: reqPath,
       user_agent: userAgent,
       source,
       log_line: logLine,
-      ...geo,
       alerted,
     })
 
