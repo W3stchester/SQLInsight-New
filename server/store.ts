@@ -10,7 +10,6 @@ export interface StoredEvent {
   path: string | null
   user_agent: string | null
   source: string | null
-  alerted: 0 | 1
   log_line?: string | null
 }
 
@@ -50,7 +49,6 @@ export function clearEvents(): number {
 export function getStats() {
   const total = events.length
   let attacks = 0
-  let alerts = 0
 
   const since24hMs = Date.now() - 24 * 60 * 60 * 1000
   const since24hIso = new Date(since24hMs).toISOString().replace(/\.\d{3}Z$/, 'Z')
@@ -67,7 +65,6 @@ export function getStats() {
       const atkType = e.attack_type || 'Unknown'
       typeCounts.set(atkType, (typeCounts.get(atkType) ?? 0) + 1)
     }
-    if (e.alerted === 1) alerts++
 
     if (e.ts >= since24hIso) {
       const b = e.ts.slice(0, 13)
@@ -104,7 +101,6 @@ export function getStats() {
       requests: total,
       attacks,
       normal,
-      alerts,
       attack_rate: total ? Number(((100 * attacks) / total).toFixed(1)) : 0.0,
     },
     last_24h: { attacks: attacks24h },

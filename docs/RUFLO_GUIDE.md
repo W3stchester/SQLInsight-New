@@ -4,10 +4,10 @@
 Claude Code (the successor to *Claude-Flow*). It lets you deploy coordinated
 multi-agent **swarms**, share context through persistent **memory**, and automate
 guardrails through **hooks**. This guide covers installing it and using it to
-build/extend SQLInsight. For the design (topology, roster, task DAG) see
+build/extend SQL-Sniffer. For the design (topology, roster, task DAG) see
 [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
 
-> You do **not** need ruflo to run SQLInsight — the app is plain Python + a
+> You do **not** need ruflo to run SQL-Sniffer — the app is plain Python + a
 > pre-built React bundle (see [`DEPLOYMENT_MAC.md`](DEPLOYMENT_MAC.md)). Ruflo is
 > the *development* orchestration layer used to build it and to extend it.
 
@@ -35,7 +35,7 @@ npx ruflo@latest init wizard
 Initialize ruflo in the project:
 
 ```bash
-cd /path/to/SQLInsight
+cd /path/to/SQL-Sniffer
 npx ruflo@latest init
 ```
 
@@ -70,7 +70,7 @@ Inside Claude Code:
 - **ruflo-swarm** — multi-agent swarm coordination
 - **ruflo-rag-memory** — vector memory / RAG over the codebase
 
-## 5. Bring up the SQLInsight swarm
+## 5. Bring up the SQL-Sniffer swarm
 
 The committed config in [`../ruflo/`](../ruflo/) encodes the roster + task DAG:
 
@@ -82,7 +82,7 @@ ruflo swarm status               # watch progress
 What `bootstrap.sh` does (CLI form):
 
 ```bash
-ruflo swarm init --topology hierarchical --max-agents 8 --name sqlinsight
+ruflo swarm init --topology hierarchical --max-agents 8 --name sql-sniffer
 ruflo memory store --key contract/api     --file ruflo/contracts/api.json
 ruflo memory store --key contract/metrics --file ml/artifacts/metrics.json
 ruflo agent spawn ml-developer  --task-file ruflo/agents/ml-engineer.md

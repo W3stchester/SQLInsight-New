@@ -1,6 +1,6 @@
-# SQLInsight — Datasets
+# SQL-Sniffer — Datasets
 
-SQLInsight uses two labelled SQL-query datasets, both in the same simple
+SQL-Sniffer uses two labelled SQL-query datasets, both in the same simple
 `{Query, Label}` CSV format. They drive the two experiments described in
 [MODEL.md](MODEL.md):
 
@@ -75,7 +75,7 @@ create user name identified by pass123 temporary tablespace temp default tablesp
 
 Consequence: evaluating the deployed model on the **full** clean dataset re-scores
 queries the model already memorised during training, which inflates the apparent
-generalisation. SQLInsight therefore reports Experiment 2 **two ways**:
+generalisation. SQL-Sniffer therefore reports Experiment 2 **two ways**:
 
 - **Full** (thesis style): all 148,324 rows → 92.36% accuracy.
 - **Unseen-only** (honest): only the 117,346 rows whose `Query` never appears in the
@@ -112,7 +112,7 @@ b3r3al,0
 `iphone 15 pro max`, `4-bedroom house muscat`.)
 
 ### Malicious (`Label = 1`)
-Malicious rows are SQL-injection payloads spanning the attack families SQLInsight
+Malicious rows are SQL-injection payloads spanning the attack families SQL-Sniffer
 categorises. Real examples from the datasets:
 
 ```

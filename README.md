@@ -1,10 +1,10 @@
 <div align="center">
 
-# 🛡️ SQLInsight
+# 🛡️ SQL-Sniffer
 
 ### Machine-Learning Intrusion Detection System for SQL Injection Attacks
 
-*Real-time detection · email alerting · live monitoring dashboard*
+*Real-time detection · live monitoring dashboard*
 
 Built with **Python + scikit-learn** (logistic regression) and a **React** dashboard,
 served by **Flask**. Reproduces and **improves on** the bachelor thesis
@@ -18,16 +18,15 @@ Technology in Oman).
 
 ## ✨ What it does
 
-SQLInsight inspects incoming web requests, classifies each query as **malicious**
+SQL-Sniffer inspects incoming web requests, classifies each query as **malicious**
 or **benign** with a trained logistic-regression model, **records** every
-detection, **alerts** administrators by email in real time, and visualizes the
+detection, and visualizes the
 threat landscape on a live **dashboard** — exactly the system described in the
 thesis, rebuilt as a modern, runnable product.
 
 - 🧠 **Accurate ML detection** — logistic regression over SQL-aware word + character n-grams.
 - ⚡ **Real-time** — inline API detection **and** a thesis-faithful `tail -f` access-log monitor.
-- 📧 **Email alerts** — Gmail SMTP alert with timestamp, source IP, **geolocation**, attack type, and payload.
-- 📊 **Live dashboard** — KPIs, threat timeline, attack-type breakdown, top source IPs, geographic spread, and a live detection feed.
+- 📊 **Live dashboard** — KPIs, threat timeline, attack-type breakdown, and a live detection feed.
 - 🔬 **Interactive scanner** — paste any query and get an instant verdict + confidence.
 - 🍎 **Clone-and-run on macOS** — model and dashboard are pre-built; only `pip install` is required.
 
@@ -35,7 +34,7 @@ thesis, rebuilt as a modern, runnable product.
 
 ## 📈 Results — it beats the thesis baseline
 
-| Metric | Thesis Exp 1 | **SQLInsight Exp 1** | Thesis Exp 2 | **SQLInsight Exp 2 (full)** | **SQLInsight Exp 2 (honest unseen)** |
+| Metric | Thesis Exp 1 | **SQL-Sniffer Exp 1** | Thesis Exp 2 | **SQL-Sniffer Exp 2 (full)** | **SQL-Sniffer Exp 2 (honest unseen)** |
 |---|---|---|---|---|---|
 | Accuracy | 99.08% | **99.71%** | 84.51% | **92.36%** | **90.35%** |
 | Precision | 99.03% | **99.96%** | 79.04% | **98.74%** | **98.49%** |
@@ -53,8 +52,8 @@ thesis, rebuilt as a modern, runnable product.
 ## 🚀 Quick start (macOS)
 
 ```bash
-git clone <your-repo-url> sqlinsight
-cd sqlinsight
+git clone <your-repo-url> sql-sniffer
+cd sql-sniffer
 
 ./run.sh           # creates venv, installs deps, starts the server
 ```
@@ -73,12 +72,6 @@ python backend/simulate_traffic.py loop        # continuous stream
 > and the model is pre-trained in `ml/artifacts/`. Full guide:
 > [`docs/DEPLOYMENT_MAC.md`](docs/DEPLOYMENT_MAC.md).
 
-### Email alerts (optional)
-
-Edit `.env` (created from `.env.example` on first run) and set `ALERTS_ENABLED=true`
-with your Gmail address + a 16-char [App Password](https://myaccount.google.com/apppasswords).
-`.env` is **gitignored** — credentials are never committed.
-
 ### Monitor a real web server (thesis-faithful)
 
 ```bash
@@ -96,7 +89,6 @@ flowchart LR
     LOG -->|"tail -f"| MON["monitor.py"]
     API --> DET["🧠 Detection<br/>vectorizer + LogisticRegression"]
     MON --> DET
-    DET -->|malicious?| AL["📧 Email alert + geo"]
     DET --> DB[("🗃️ SQLite events")]
     DB --> DASH["📊 React dashboard"]
     API --> DASH
@@ -127,7 +119,7 @@ parallel** against a frozen API contract.
 ## 📁 Project structure
 
 ```
-sqlinsight/
+sql-sniffer/
 ├── ml/                     # ML pipeline
 │   ├── preprocess.py       #   loader + feature vectorizer
 │   ├── train_model.py      #   train + evaluate (exp1 & exp2)
@@ -137,7 +129,6 @@ sqlinsight/
 │   ├── detection.py        #   load model, detect(query)
 │   ├── database.py         #   SQLite event store + stats
 │   ├── monitor.py          #   tail -f log monitor (thesis-faithful)
-│   ├── alerts.py           #   Gmail email alerts
 │   ├── geoip.py            #   IP geolocation
 │   ├── accesslog.py        #   Apache log write + parse
 │   └── simulate_traffic.py #   demo traffic generator
@@ -169,7 +160,7 @@ sqlinsight/
 
 ## ⚠️ Scope & ethics
 
-SQLInsight **detects and alerts** — it does not execute SQL or attack anything. It
+SQL-Sniffer **detects** SQL injection — it does not execute SQL or attack anything. It
 only *classifies* query strings. Use it to defend your own applications. The
 bundled attack payloads exist solely to train and demonstrate the detector.
 

@@ -13,7 +13,7 @@ export default function Footer({
       <div className="mx-auto flex max-w-[1440px] flex-col items-center justify-between gap-2 px-4 text-[12px] text-[#647084] sm:flex-row sm:px-6 lg:px-8">
         <div className="flex items-center gap-2">
           <Shield className="h-3.5 w-3.5 text-[#3b82f6]" />
-          <span className="font-semibold text-[#8b95a7]">SQLInsight</span>
+          <span className="font-semibold text-[#8b95a7]">SQL-Sniffer</span>
           <span>· ML-powered SQL injection IDS</span>
         </div>
         <div className="flex items-center gap-3 font-mono text-[11.5px]">

@@ -1,6 +1,6 @@
-"""Train and evaluate the SQLInsight logistic-regression detector (pure Python 3.11).
+"""Train and evaluate the SQL-Sniffer logistic-regression detector (pure Python 3.11).
 
-Inspired by W3stchester/SQLInsight:
+Inspired by the SQL-Sniffer training pipeline:
   * Experiment 1 (within-distribution): stratified 80/20 split of data/Modified_SQL_Dataset.csv
   * Final deployed model: trained on 100% of data/Modified_SQL_Dataset.csv
   * Artifacts saved to ml/artifacts/:

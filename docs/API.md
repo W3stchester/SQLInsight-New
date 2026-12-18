@@ -1,6 +1,6 @@
-# SQLInsight — API Reference
+# SQL-Sniffer — API Reference
 
-SQLInsight exposes a small JSON REST API served by Flask (`backend/app.py`). All
+SQL-Sniffer exposes a small JSON REST API served by Flask (`backend/app.py`). All
 endpoints return `application/json`. The default base URL is
 `http://127.0.0.1:5000` (configurable via `HOST` / `PORT` in `.env`).
 
@@ -8,7 +8,7 @@ endpoints return `application/json`. The default base URL is
 |--------|------|---------|
 | `GET` | [`/api/health`](#get-apihealth) | Service + model status |
 | `GET` | [`/api/model`](#get-apimodel) | Model metadata + all metrics |
-| `POST` | [`/api/scan`](#post-apiscan) | Classify a query; persist event; maybe alert |
+| `POST` | [`/api/scan`](#post-apiscan) | Classify a query; persist event |
 | `GET` | [`/api/events`](#get-apievents) | Recent events |
 | `GET` | [`/api/stats`](#get-apistats) | Aggregated dashboard statistics |
 | `GET` | [`/` and `/<path>`](#get--and-path) | Serve the React dashboard (SPA) |
@@ -34,8 +34,7 @@ curl http://127.0.0.1:5000/api/health
 {
   "status": "ok",
   "version": "1.0.0",
-  "model_loaded": true,
-  "alerts_enabled": false
+  "model_loaded": true
 }
 ```
 
@@ -44,7 +43,6 @@ curl http://127.0.0.1:5000/api/health
 | `status` | string | Always `"ok"` when the service is up. |
 | `version` | string | App version (`config.VERSION`). |
 | `model_loaded` | boolean | `true` if `ML_model.pkl` + `vectorizer.joblib` loaded. |
-| `alerts_enabled` | boolean | Mirrors `ALERTS_ENABLED` from config. |
 
 > If `model_loaded` is `false`, run `python ml/train_model.py` (see [MODEL.md](MODEL.md)).
 
@@ -104,8 +102,7 @@ the full document):
 
 Classify a single query string. This is the inline detection path (Mode A): it runs
 the model, geolocates the source IP, **appends an Apache-style line to the access
-log** (so the standalone monitor has a feed), persists an event row, fires an email
-alert if the verdict is malicious (and alerts are configured), and returns the full
+log** (so the standalone monitor has a feed), persists an event row, and returns the full
 event.
 
 **Request body** (`application/json`):
@@ -113,10 +110,10 @@ event.
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
 | `query` | string | **yes** | — | The query string / payload to classify. |
-| `source_ip` | string | no | request remote addr, else `127.0.0.1` | Client IP (used for geolocation + alerts). |
+| `source_ip` | string | no | request remote addr, else `127.0.0.1` | Client IP. |
 | `source` | string | no | `"scanner"` | Free-text origin tag stored on the event. |
 | `method` | string | no | `"GET"` | HTTP method (upper-cased). |
-| `user_agent` | string | no | request `User-Agent`, else `"SQLInsight-Client"` | Client User-Agent. |
+| `user_agent` | string | no | request `User-Agent`, else `"SQL-Sniffer-Client"` | Client User-Agent. |
 | `path` | string | no | `"/search"` | Request path. |
 
 **Example — malicious:**
@@ -140,15 +137,14 @@ curl -X POST http://127.0.0.1:5000/api/scan \
   "source_ip": "45.83.91.10",
   "method": "GET",
   "path": "/search",
-  "user_agent": "SQLInsight-Client",
+  "user_agent": "SQL-Sniffer-Client",
   "source": "scanner",
-  "log_line": "45.83.91.10 - - [25/May/2026:06:30:00 +0000] \"GET /search?q=admin%27%20OR%20%271%27%3D%271%27%20-- HTTP/1.1\" 200 512 \"-\" \"SQLInsight-Client\"",
+  "log_line": "45.83.91.10 - - [25/May/2026:06:30:00 +0000] \"GET /search?q=admin%27%20OR%20%271%27%3D%271%27%20-- HTTP/1.1\" 200 512 \"-\" \"SQL-Sniffer-Client\"",
   "country": "NL",
   "region": "North Holland",
   "city": "Amsterdam",
   "lat": 52.374,
-  "lon": 4.8897,
-  "alerted": 1
+  "lon": 4.8897
 }
 ```
 
@@ -178,8 +174,7 @@ curl -X POST http://127.0.0.1:5000/api/scan \
   "region": "Private",
   "city": "localhost",
   "lat": null,
-  "lon": null,
-  "alerted": 0
+  "lon": null
 }
 ```
 
@@ -202,7 +197,6 @@ returned by `/api/events`):
 | `log_line` | string | The Apache combined-log line written for this request. |
 | `country`, `region`, `city` | string \| null | Geolocation (loopback/private ⇒ `Local`/`Private`/`localhost`). |
 | `lat`, `lon` | number \| null | Coordinates (null for private IPs / lookup failure). |
-| `alerted` | `0` \| `1` | `1` if an email alert was actually sent for this event. |
 
 **Error `400`** (missing/empty `query`):
 
@@ -255,8 +249,7 @@ curl "http://127.0.0.1:5000/api/events?limit=5&verdict=Suspicious"
       "city": "Amsterdam",
       "lat": 52.374,
       "lon": 4.8897,
-      "source": "demo",
-      "alerted": 1
+      "source": "demo"
     }
   ]
 }
@@ -286,7 +279,6 @@ curl http://127.0.0.1:5000/api/stats
     "requests": 120,
     "attacks": 38,
     "normal": 82,
-    "alerts": 12,
     "attack_rate": 31.7
   },
   "last_24h": { "attacks": 38 },
@@ -327,7 +319,6 @@ curl http://127.0.0.1:5000/api/stats
 | `totals.requests` | integer | All events recorded. |
 | `totals.attacks` | integer | Events with `prediction = 1`. |
 | `totals.normal` | integer | `requests − attacks`. |
-| `totals.alerts` | integer | Events with `alerted = 1`. |
 | `totals.attack_rate` | number | `attacks / requests × 100`, 1 decimal (0.0 if none). |
 | `last_24h.attacks` | integer | Attacks in the last 24h. |
 | `timeseries` | array | 24 hourly buckets (oldest→newest): `{bucket, hour, attacks, normal}`. |

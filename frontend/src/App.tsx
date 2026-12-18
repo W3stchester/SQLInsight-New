@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import { getEvents, getHealth, getModel, getStats, postReset } from './lib/api'
 import { usePolling } from './lib/usePolling'
 import Navbar from './components/Navbar'
@@ -19,6 +19,7 @@ export default function App() {
     4000,
   )
   const model = usePolling(getModel, 30000)
+  const [resetKey, setResetKey] = useState(0)
 
   // Force-refresh stats + events immediately after a manual scan.
   const handleScanned = useCallback(() => {
@@ -26,11 +27,13 @@ export default function App() {
     events.refresh()
   }, [stats, events])
 
-  // Clear all recorded detections, then refresh the dashboard to zero.
+  // Clear all recorded detections, clear current scan result, then refresh the dashboard to zero.
   const handleReset = useCallback(async () => {
-    await postReset()
+    const res = await postReset()
+    setResetKey((k) => k + 1)
     stats.refresh()
     events.refresh()
+    return { cleared: res.cleared }
   }, [stats, events])
 
   return (
@@ -46,7 +49,7 @@ export default function App() {
           id="top"
           className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col space-y-5 px-4 py-6 sm:px-6 lg:px-8"
         >
-          <Scanner onScanned={handleScanned} />
+          <Scanner key={resetKey} onScanned={handleScanned} />
 
           <section id="overview">
             <KpiCards

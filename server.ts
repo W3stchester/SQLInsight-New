@@ -3,7 +3,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import express, { type Request, type Response } from 'express'
 import { createServer as createViteServer } from 'vite'
-import { alertsEnabled, sendAlert } from './server/alerts.ts'
 import { detect, initDetector, modelLoaded } from './server/detection.ts'
 import { clearEvents, getStats, insertEvent, recentEvents } from './server/store.ts'
 
@@ -13,7 +12,7 @@ const HOST = process.env.HOST || '0.0.0.0'
 const ROOT_DIR = process.cwd()
 const METRICS_PATH = path.resolve(ROOT_DIR, 'ml/artifacts/metrics.json')
 const FRONTEND_DIST = path.resolve(ROOT_DIR, 'frontend/dist')
-const DEFAULT_UA = 'SQLInsight-Client'
+const DEFAULT_UA = 'SQL-Sniffer-Client'
 
 function readMetrics(): Record<string, unknown> | null {
   if (!fs.existsSync(METRICS_PATH)) return null
@@ -43,7 +42,6 @@ async function startServer() {
       status: 'ok',
       version: VERSION,
       model_loaded: modelLoaded(),
-      alerts_enabled: alertsEnabled(),
     })
   })
 
@@ -74,14 +72,6 @@ async function startServer() {
 
     const result = await detect(query)
     const logLine = formatAccessLogLine(method, reqPath, query, userAgent)
-
-    let alerted: 0 | 1 = 0
-    if (result.prediction === 1) {
-      if (sendAlert({ attack_type: result.attack_type, query })) {
-        alerted = 1
-      }
-    }
-
     const saved = insertEvent({
       ...result,
       method,
@@ -89,7 +79,6 @@ async function startServer() {
       user_agent: userAgent,
       source,
       log_line: logLine,
-      alerted,
     })
 
     res.json(saved)
@@ -140,7 +129,7 @@ async function startServer() {
   }
 
   app.listen(PORT, HOST, () => {
-    console.log(`SQLInsight v${VERSION} | model_loaded=${modelLoaded()} alerts=${alertsEnabled()}`)
+    console.log(`SQL-Sniffer v${VERSION} | model_loaded=${modelLoaded()}`)
     console.log(`Dashboard: http://${HOST}:${PORT}`)
   })
 }

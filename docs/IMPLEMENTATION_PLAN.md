@@ -1,6 +1,6 @@
-# SQLInsight — Multi-Agent Implementation Plan (ruflo)
+# SQL-Sniffer — Multi-Agent Implementation Plan (ruflo)
 
-> How SQLInsight was (and can be re-) built as a coordinated **multi-agent swarm**
+> How SQL-Sniffer was (and can be re-) built as a coordinated **multi-agent swarm**
 > using **[ruflo](https://github.com/ruvnet/ruflo)** — the agent-orchestration
 > platform for Claude Code (the successor to Claude-Flow).
 >
@@ -13,13 +13,13 @@
 
 ## 1. Why a multi-agent approach?
 
-SQLInsight is a *full-stack* deliverable that spans very different disciplines:
+SQL-Sniffer is a *full-stack* deliverable that spans very different disciplines:
 
 | Discipline | Work | Best-fit specialist |
 |---|---|---|
 | Research | Read the thesis, extract the spec, map datasets to experiments | Researcher |
 | Machine learning | Preprocessing, feature engineering, training, evaluation | ML Engineer |
-| Backend | Flask API, detection service, SQLite, log monitor, email alerts | Backend Engineer |
+| Backend | Flask API, detection service, SQLite, log monitor | Backend Engineer |
 | Frontend | React dashboard, charts, live scanner | Frontend Engineer |
 | Documentation | Architecture, model, API, dataset, deployment docs | Docs Writer |
 | Security | Review for injection-handling, secret hygiene, OWASP issues | Security Reviewer |
@@ -85,11 +85,11 @@ graph TD
 | 0 | **Orchestrator** | `coordinator` / queen | task DAG, merges | everything | the plan, scheduling, final merge |
 | 1 | **Researcher** | `researcher` | `docs/thesis/*`, spec in memory | thesis `.docx`, CSVs | extracted spec, dataset→experiment mapping |
 | 2 | **ML Engineer** | `ml-developer` | `ml/`, `ml/artifacts/*` | spec | `train_model.py`, `preprocess.py`, model + vectorizer + `metrics.json` |
-| 3 | **Backend Engineer** | `backend-dev` | `backend/`, `config.py` | spec, ML contract | Flask API, detection, SQLite, `monitor.py`, alerts, geoip |
+| 3 | **Backend Engineer** | `backend-dev` | `backend/`, `config.py` | spec, ML contract | Flask API, detection, SQLite, `monitor.py`, geoip |
 | 4 | **Frontend Engineer** | `frontend-dev` / `mobile-dev` | `frontend/` | API contract (memory) | React+Vite+TS dashboard → `frontend/dist/` |
 | 5 | **Docs Writer** | `api-docs` / `researcher` | `docs/*.md` | code, metrics | ARCHITECTURE, MODEL, API, DATASET, DEPLOYMENT_MAC |
 | 6 | **Security Reviewer** | `security-manager` / `reviewer` | review notes | full diff | OWASP/secret-hygiene review, sign-off |
-| 7 | **Integrator / QA** | `tester` / `cicd-engineer` | `run.sh`, `setup.sh`, tests | full repo | E2E test of detect→store→dashboard→alert, Mac scripts |
+| 7 | **Integrator / QA** | `tester` / `cicd-engineer` | `run.sh`, `setup.sh`, tests | full repo | E2E test of detect→store→dashboard, Mac scripts |
 
 > ruflo ships 100+ agent definitions; the "type" column lists the closest
 > stock agents. The concrete prompts used for the two parallelized tracks in
@@ -106,7 +106,7 @@ graph LR
     end
     subgraph P1["Phase 1 · Core (parallel-after-spec)"]
         T1["ML: preprocess + train + eval<br/>→ artifacts + metrics"]
-        T2["Backend: API + detection + DB<br/>+ monitor + alerts"]
+        T2["Backend: API + detection + DB<br/>+ monitor"]
     end
     subgraph P2["Phase 2 · Parallel build"]
         T3["Frontend: React dashboard → dist"]
@@ -187,25 +187,25 @@ claude mcp add ruflo -- npx ruflo@latest mcp start
 #    /plugin install ruflo-swarm@ruflo
 #    /plugin install ruflo-rag-memory@ruflo
 
-# 3. Bring up the SQLInsight swarm from the committed config
+# 3. Bring up the SQL-Sniffer swarm from the committed config
 bash ruflo/bootstrap.sh
 ```
 
 `ruflo/bootstrap.sh` issues the equivalent of:
 
 ```bash
-ruflo swarm init --topology hierarchical --max-agents 8 --name sqlinsight
+ruflo swarm init --topology hierarchical --max-agents 8 --name sql-sniffer
 ruflo memory store --key spec/thesis        --file docs/thesis/thesis_extracted_text.txt
 ruflo memory store --key contract/api       --file ruflo/contracts/api.json
 ruflo memory store --key contract/metrics   --file ml/artifacts/metrics.json
 
 ruflo agent spawn researcher    --task "Extract spec + map datasets to experiments"
 ruflo agent spawn ml-developer  --task "Build ml/preprocess.py + ml/train_model.py; train; emit metrics.json"
-ruflo agent spawn backend-dev   --task "Flask API + detection + SQLite + monitor + alerts (freeze API contract)"
+ruflo agent spawn backend-dev   --task "Flask API + detection + SQLite + monitor (freeze API contract)"
 ruflo agent spawn frontend-dev  --task "React+Vite+TS dashboard -> frontend/dist (use contract/api)"
 ruflo agent spawn api-docs      --task "Write docs/{ARCHITECTURE,MODEL,API,DATASET,DEPLOYMENT_MAC}.md"
 ruflo agent spawn security-manager --task "OWASP + secret-hygiene review; sign off"
-ruflo agent spawn tester        --task "E2E: detect->store->dashboard->alert; Mac run.sh/setup.sh"
+ruflo agent spawn tester        --task "E2E: detect->store->dashboard; Mac run.sh/setup.sh"
 
 ruflo swarm status
 ```
@@ -222,7 +222,7 @@ Via the **MCP tools** (inside Claude Code) the same steps are:
 |---|---|
 | Researcher | Thesis `.docx` parsed; spec + dataset→experiment mapping captured in [`DATASET.md`](DATASET.md) & [`MODEL.md`](MODEL.md) |
 | ML Engineer | [`ml/preprocess.py`](../ml/preprocess.py), [`ml/train_model.py`](../ml/train_model.py), artifacts in `ml/artifacts/` |
-| Backend Engineer | [`backend/`](../backend/) — `app.py`, `detection.py`, `database.py`, `monitor.py`, `alerts.py`, `geoip.py`, `accesslog.py` |
+| Backend Engineer | [`backend/`](../backend/) — `app.py`, `detection.py`, `database.py`, `monitor.py`, `geoip.py`, `accesslog.py` |
 | Frontend Engineer | [`frontend/`](../frontend/) → built `frontend/dist/` (parallel background agent) |
 | Docs Writer | [`docs/`](.) reference docs (parallel background agent) |
 | Security Reviewer | `.env` gitignored; parameterized-free design (the app *classifies* strings, never executes SQL); see [`SECURITY.md`](SECURITY.md) if present |
@@ -236,6 +236,6 @@ Via the **MCP tools** (inside Claude Code) the same steps are:
 - [x] `python backend/app.py` serves the API **and** the pre-built dashboard.
 - [x] `POST /api/scan` detects canonical attacks (incl. `UNION SELECT … --`) and clears benign English text containing SQL keywords.
 - [x] Live dashboard shows KPIs, threat timeline, attack types, geo, and a live feed.
-- [x] Standalone `monitor.py` tails an access log (thesis-faithful `tail -f`) and alerts via Gmail.
+- [x] Standalone `monitor.py` tails an access log (thesis-faithful `tail -f`).
 - [x] **Clone-and-run on macOS**: only `pip install -r requirements.txt` needed (model + frontend pre-built).
 - [x] No secrets committed; `.env` gitignored.

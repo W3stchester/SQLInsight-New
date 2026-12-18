@@ -1,10 +1,9 @@
-// Shared API types for SQLInsight. Shapes mirror the live Flask backend.
+// Shared API types for SQL-Sniffer. Shapes mirror the Express backend.
 
 export interface HealthResponse {
   status: string
   version: string
   model_loaded: boolean
-  alerts_enabled: boolean
 }
 
 export interface ScanEvent {
@@ -18,7 +17,6 @@ export interface ScanEvent {
   method: string | null
   path: string | null
   source: string | null
-  alerted: 0 | 1
   user_agent?: string | null
   log_line?: string | null
 }
@@ -82,7 +80,6 @@ export interface StatsResponse {
     requests: number
     attacks: number
     normal: number
-    alerts: number
     attack_rate: number
   }
   last_24h: { attacks: number }

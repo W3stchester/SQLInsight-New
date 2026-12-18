@@ -1,5 +1,5 @@
-// Thin fetch wrappers around the SQLInsight Flask API.
-// All paths are RELATIVE so they work in dev (Vite proxy) and prod (same origin).
+// Thin fetch wrappers around the SQL-Sniffer API.
+// All paths are RELATIVE so they work seamlessly on the same origin.
 
 import type {
   EventsResponse,

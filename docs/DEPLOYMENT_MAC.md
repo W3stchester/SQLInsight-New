@@ -1,6 +1,6 @@
-# SQLInsight — Deployment on macOS
+# SQL-Sniffer — Deployment on macOS
 
-SQLInsight is designed to **clone and run** on macOS: the React dashboard is
+SQL-Sniffer is designed to **clone and run** on macOS: the React dashboard is
 pre-built into `frontend/dist/` and the ML model is pre-trained into
 `ml/artifacts/`, both committed to the repository. The only setup step is installing
 the Python dependencies — **no Node build, no model training**. This matches the
@@ -16,7 +16,7 @@ thesis's target environment (macOS 64-bit, Python 3.12).
 | Python | **3.12+** | `python3 --version`. Ships with modern macOS or via [python.org](https://www.python.org/) / Homebrew. |
 | git | any recent | To clone the repository. |
 
-No Node.js / npm is needed to *run* SQLInsight (only to *rebuild* the frontend, which
+No Node.js / npm is needed to *run* SQL-Sniffer (only to *rebuild* the frontend, which
 is optional — see [§8](#8-optional-rebuilding-the-frontend)).
 
 ---
@@ -24,8 +24,8 @@ is optional — see [§8](#8-optional-rebuilding-the-frontend)).
 ## 2. Clone
 
 ```bash
-git clone <your-repo-url> SQLInsight
-cd SQLInsight
+git clone <your-repo-url> SQL-Sniffer
+cd SQL-Sniffer
 ```
 
 ---
@@ -67,7 +67,7 @@ python backend/app.py
 You should see:
 
 ```
-SQLInsight v1.0.0  |  model_loaded=True  alerts=False
+SQL-Sniffer v1.0.0  |  model_loaded=True
 Dashboard: http://127.0.0.1:5000
 ```
 
@@ -77,7 +77,7 @@ Quick API check:
 
 ```bash
 curl http://127.0.0.1:5000/api/health
-# {"status":"ok","version":"1.0.0","model_loaded":true,"alerts_enabled":false}
+# {"status":"ok","version":"1.0.0","model_loaded":true}
 ```
 
 > If the repository ships a convenience launcher (`./run.sh`), it simply activates
@@ -116,8 +116,8 @@ regions) so the dashboard's attack map and country breakdown populate.
 
 For production-style detection, run `backend/monitor.py` against a **real** web
 server access log. It tails the file, extracts each request's query string,
-classifies it with the same model, and on a malicious verdict records the event and
-fires an email alert — the exact server-side pipeline from the thesis (Appendix B).
+classifies it with the same model, and on a malicious verdict records the event —
+the exact server-side pipeline from the thesis (Appendix B).
 
 ```bash
 # Apache (typical macOS / Linux path):
@@ -155,63 +155,12 @@ root-owned — run with appropriate permissions, or point at a copy you can read
 
 ---
 
-## 8. Email alerts setup (Gmail)
+## 8. Configuration & security
 
-Alerts are **off by default**. To enable them:
-
-### 8.1 Create the config file
-```bash
-cp .env.example .env
-```
-
-### 8.2 Get a Gmail App Password
-Email is sent over Gmail SMTP, which requires a **16-character App Password** (not
-your normal Google password; this requires 2-Step Verification to be enabled on the
-account):
-
-1. Go to **<https://myaccount.google.com/apppasswords>**.
-2. Create an app password (e.g. named "SQLInsight").
-3. Copy the 16-character value.
-
-### 8.3 Edit `.env`
-```ini
-ALERTS_ENABLED=true
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USER=you@gmail.com
-SMTP_PASSWORD=your_16_char_app_password
-ALERT_FROM=you@gmail.com
-ALERT_TO=admin@example.com
-ALERT_COOLDOWN_SECONDS=60
-```
-
-Notes:
-- App passwords are displayed with spaces for readability; `config.py` strips spaces
-  automatically, so either form works.
-- `ALERT_COOLDOWN_SECONDS` is the minimum gap between alert emails for the **same
-  source IP** (anti-spam); default 60s.
-- If `ALERTS_ENABLED=false` or SMTP credentials are blank, detection still works and
-  events are still recorded — only the email send is skipped.
-
-When a malicious query is detected (via either detection mode), the administrator
-receives an HTML alert with the timestamp, source IP, geolocation, attack type,
-confidence, status, and the raw log line.
-
-### Optional — IP geolocation token
-Geolocation works without any key (falls back to the free, token-less ip-api.com).
-For higher limits / the thesis's provider, set an [ipinfo.io](https://ipinfo.io)
-token in `.env`:
-
-```ini
-IPINFO_TOKEN=your_ipinfo_token
-```
+Copy `.env.example` to `.env` if you need to override defaults (e.g. `HOST` or `PORT`).
 
 ### Security
-- **Never commit `.env`.** It is already in `.gitignore` (alongside `*.local`), so
-  your credentials are not pushed to GitHub.
-- If a password or App Password is ever shared in plaintext (chat, screenshot, a
-  committed file), **rotate it immediately** at
-  <https://myaccount.google.com/apppasswords>.
+- **Never commit `.env`.** It is already in `.gitignore` (alongside `*.local`).
 - The repository commits `.env.example` (placeholders only) as the template.
 
 ---
@@ -222,10 +171,10 @@ These are regenerated as needed and are gitignored:
 
 | Path | Purpose |
 |------|---------|
-| `runtime/sqlinsight.db` | SQLite event store (the `events` table). |
+| `runtime/sql-sniffer.db` | SQLite event store (the `events` table). |
 | `logs/access.log` | Apache-style log the API appends to / the monitor tails. |
 
-To reset all recorded events, stop the app and delete `runtime/sqlinsight.db`; it is
+To reset all recorded events, stop the app and delete `runtime/sql-sniffer.db`; it is
 re-created empty on next start (`database.init_db()`).
 
 ---
@@ -242,7 +191,6 @@ re-created empty on next start (`database.init_db()`).
 | Dashboard shows "Frontend not built yet" page | `frontend/dist/` is absent. | It is meant to be committed. If missing, rebuild it (see below) or use the API directly. |
 | Demo generator prints "is the server running?" | The Flask app is not running. | Start `python backend/app.py` first, then run `backend/simulate_traffic.py`. |
 | Monitor sees no events on a real log | Wrong path, no read permission, or no query strings in requests. | Verify `ACCESS_LOG_PATH`, check file permissions, and confirm requests include `?param=...` query strings. |
-| No alert emails | `ALERTS_ENABLED` false, SMTP not set, within per-IP cooldown, or using a normal password. | Set `ALERTS_ENABLED=true`, fill SMTP creds, use a Gmail **App Password**, and wait past `ALERT_COOLDOWN_SECONDS`. |
 
 ### (Optional) Rebuilding the frontend
 Only needed if you change the React source. Requires Node.js + npm:
@@ -253,7 +201,7 @@ npm install
 npm run build      # outputs to frontend/dist/
 ```
 
-The build is committed so Mac users never need this to run SQLInsight.
+The build is committed so Mac users never need this to run SQL-Sniffer.
 
 ---
 
@@ -261,7 +209,7 @@ The build is committed so Mac users never need this to run SQLInsight.
 
 ```bash
 # One-time setup
-git clone <repo-url> SQLInsight && cd SQLInsight
+git clone <repo-url> SQL-Sniffer && cd SQL-Sniffer
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
@@ -274,9 +222,6 @@ python backend/simulate_traffic.py loop
 
 # Production log monitor (thesis-faithful)
 python backend/monitor.py /var/log/apache2/access.log
-
-# Enable email alerts
-cp .env.example .env   # then set ALERTS_ENABLED=true + Gmail App Password
 
 # Retrain the model (optional; artifacts are pre-committed)
 python ml/train_model.py

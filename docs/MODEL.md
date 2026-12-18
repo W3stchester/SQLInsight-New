@@ -1,6 +1,6 @@
-# SQLInsight — Machine-Learning Model
+# SQL-Sniffer — Machine-Learning Model
 
-This document describes the SQLInsight detector end to end: preprocessing, feature
+This document describes the SQL-Sniffer detector end to end: preprocessing, feature
 engineering, the classifier and its hyperparameters, the experimental results, a
 comparison against the thesis and the approaches it cites, how to retrain, and the
 known limitations. All numbers are quoted directly from
@@ -110,7 +110,7 @@ The fitted union produces **80,650 features** (`metrics.json → features.n_feat
 ### Why this beats the thesis's plain CountVectorizer
 
 The thesis uses a single word-level `CountVectorizer` (default token pattern) +
-`VarianceThreshold`. SQLInsight improves generalisation and accuracy in three ways:
+`VarianceThreshold`. SQL-Sniffer improves generalisation and accuracy in three ways:
 
 1. **SQL-aware tokenisation** keeps injection punctuation that the default tokenizer
    throws away — recovering the most discriminative single characters and short
@@ -233,7 +233,7 @@ baseline of 84.51%**.
 
 > Methodology note: this train-in-eval contamination is itself a finding. The
 > thesis's Experiment 2 evaluates on a dataset that overlaps its training data;
-> SQLInsight surfaces that overlap explicitly and reports the de-duplicated number
+> SQL-Sniffer surfaces that overlap explicitly and reports the de-duplicated number
 > so the generalisation claim is defensible to a committee.
 
 ---
@@ -242,7 +242,7 @@ baseline of 84.51%**.
 
 ### Versus the thesis
 
-| Experiment | Metric | Thesis SQLInsight | This reproduction | Δ |
+| Experiment | Metric | Thesis SQL-Sniffer | This reproduction | Δ |
 |------------|--------|------------------:|------------------:|---|
 | Exp 1 (held-out 20%) | Accuracy | 99.08% | **99.71%** | +0.63 |
 | Exp 1 | Precision | 99.03% | **99.96%** | +0.93 |
@@ -254,7 +254,7 @@ baseline of 84.51%**.
 The reproduction improves every Experiment 1 metric and, even using the stricter
 unseen-only methodology, exceeds the thesis's Experiment 2 accuracy by ~5.8 points
 (and by ~7.9 points on the like-for-like full set). The thesis's Experiment 2 traded
-precision for recall (P = 79.04%, R = 95.88%); SQLInsight instead achieves high
+precision for recall (P = 79.04%, R = 95.88%); SQL-Sniffer instead achieves high
 precision (≈98.5%) with solid recall — far fewer false alarms for an administrator.
 
 ### Versus other approaches the thesis cites (thesis Table 8)
@@ -265,13 +265,13 @@ precision (≈98.5%) with solid recall — far fewer false alarms for an adminis
 | Probabilistic neural network | 95% | 4,511 |
 | Linear discriminant analysis (LDA) | 73.21% | 33,761 |
 | Naive Bayes classifier | 93.3% | 20,474 |
-| Thesis SQLInsight — Experiment 1 | 99.08% | 148,326* |
-| Thesis SQLInsight — Experiment 2 | 84.51% | 148,326 |
+| Thesis SQL-Sniffer — Experiment 1 | 99.08% | 148,326* |
+| Thesis SQL-Sniffer — Experiment 2 | 84.51% | 148,326 |
 | **This reproduction — Experiment 1** | **99.71%** | 30,918 train pool |
 | **This reproduction — Exp 2 (full)** | **92.36%** | 148,324 |
 | **This reproduction — Exp 2 (unseen)** | **90.35%** | 117,346 |
 
-\* Table 8 in the thesis lists 148,326 for both SQLInsight rows; the per-experiment
+\* Table 8 in the thesis lists 148,326 for both SQL-Sniffer rows; the per-experiment
 training/testing splits differ (Tables 6 and 7).
 
 This reproduction's within-distribution accuracy (99.71%) is the highest in the
@@ -334,7 +334,7 @@ the measured results:
 - **Evolving attack techniques.** Static training data cannot anticipate novel
   obfuscation. Character n-grams help generalise, but periodic retraining on fresh
   data is required to keep pace.
-- **Scope.** Like the thesis, SQLInsight only **detects and alerts** on SQL
+- **Scope.** Like the thesis, SQL-Sniffer only **detects** SQL
   injection — it does not prevent or remediate, and it inspects only server-side
   query strings (not client-side activity, cookies, or full HTTP bodies). Future work
   (per the thesis) includes covering XSS/other attack classes and a firewall

@@ -1,6 +1,6 @@
-"""SQLInsight Python ML detection & inference service.
+"""SQL-Sniffer Python ML detection & inference service.
 
-Mirrors backend/detection.py from W3stchester/SQLInsight:
+Mirrors the SQL-Sniffer detection pipeline:
   * Loads trained Logistic Regression weights (ml/artifacts/model_weights.json)
   * Extracts SQL-aware word 1-2 grams + char_wb 3-5 grams via ml/preprocess.py
   * Computes P(malicious) with threshold 0.5
@@ -48,14 +48,6 @@ def _load() -> tuple[float, dict[str, float]]:
         )
     payload = json.loads(WEIGHTS_PATH.read_text(encoding="utf-8"))
     return float(payload["bias"]), dict(payload["weights"])
-
-
-def model_loaded() -> bool:
-    try:
-        _load()
-        return True
-    except Exception:
-        return False
 
 
 def classify_attack_type(query: str) -> str:

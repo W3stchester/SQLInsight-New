@@ -1,6 +1,6 @@
-"""Shared preprocessing & feature extraction for SQLInsight (pure Python 3.11).
+"""Shared preprocessing & feature extraction for SQL-Sniffer (pure Python 3.11).
 
-Mirrors the W3stchester/SQLInsight feature pipeline without external packages:
+Mirrors the SQL-Sniffer feature pipeline without external packages:
   * Word features : SQL-aware tokenizer keeping punctuation (' " -- = ; ( ) ...)
                     producing unigrams and bigrams.
   * Char features : Character n-grams (3-5) within word boundaries (char_wb),
@@ -98,8 +98,3 @@ class FeatureVectorizer:
             for feats in extracted
         ]
 
-    def transform(self, queries: list[str]) -> list[list[tuple[int, float]]]:
-        return [
-            [(self.vocab[f], v) for f, v in extract_features(q).items() if f in self.vocab]
-            for q in queries
-        ]

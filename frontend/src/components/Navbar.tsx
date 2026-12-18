@@ -1,8 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Activity,
+  AlertTriangle,
+  Check,
   Cpu,
   LayoutDashboard,
+  Loader2,
   Menu,
   Radio,
   RotateCcw,
@@ -21,6 +24,8 @@ const NAV_LINKS = [
   { href: '#model', label: 'Model Metrics', icon: Cpu },
 ]
 
+type ResetState = 'idle' | 'resetting' | 'done' | 'error'
+
 export default function Navbar({
   health,
   healthError,
@@ -28,30 +33,59 @@ export default function Navbar({
 }: {
   health: HealthResponse | null
   healthError: string | null
-  onReset: () => Promise<void>
+  onReset: () => Promise<{ cleared: number }>
 }) {
   const online = !!health && health.status === 'ok' && !healthError
-  const [busy, setBusy] = useState(false)
+  const [resetState, setResetState] = useState<ResetState>('idle')
+  const [clearedCount, setClearedCount] = useState<number>(0)
   const [menuOpen, setMenuOpen] = useState(false)
   const [activeHref, setActiveHref] = useState('#scanner')
+  const timerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+    }
+  }, [])
 
   const handleReset = async () => {
-    if (busy) return
-    if (
-      !window.confirm(
-        'Clear all recorded detections? This resets every counter, chart and the live feed to zero and cannot be undone.',
-      )
-    )
-      return
-    setBusy(true)
+    if (resetState !== 'idle') return
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+
+    setResetState('resetting')
+    const startedAt = Date.now()
     try {
-      await onReset()
+      const res = await onReset()
+      const elapsed = Date.now() - startedAt
+      if (elapsed < 450) {
+        await new Promise((r) => window.setTimeout(r, 450 - elapsed))
+      }
+      setClearedCount(res.cleared)
+      setResetState('done')
+      timerRef.current = window.setTimeout(() => {
+        setResetState('idle')
+        timerRef.current = null
+      }, 2200)
     } catch (err) {
       console.error(err)
-    } finally {
-      setBusy(false)
+      setResetState('error')
+      timerRef.current = window.setTimeout(() => {
+        setResetState('idle')
+        timerRef.current = null
+      }, 2500)
     }
   }
+
+  const resetDisabled = resetState === 'resetting'
+
+  const resetButtonClasses =
+    resetState === 'resetting'
+      ? 'border-[rgba(59,130,246,0.5)] bg-[rgba(59,130,246,0.16)] text-[#93c5fd] cursor-wait'
+      : resetState === 'done'
+        ? 'border-[rgba(16,185,129,0.45)] bg-emerald-500/15 text-emerald-300 cursor-default'
+        : resetState === 'error'
+          ? 'border-[rgba(244,63,94,0.45)] bg-rose-500/15 text-rose-300 cursor-default'
+          : 'border-[rgba(148,163,184,0.24)] bg-[#171d29] text-[#cbd5e1] hover:border-[rgba(244,63,94,0.4)] hover:bg-rose-500/10 hover:text-rose-300 active:scale-[0.98]'
 
   return (
     <>
@@ -77,7 +111,7 @@ export default function Navbar({
               <Shield className="h-4 w-4" strokeWidth={2.4} />
             </span>
             <span>
-              SQL<span className="font-semibold text-[#93c5fd]">Insight</span>
+              SQL<span className="font-semibold text-[#93c5fd]">-Sniffer</span>
             </span>
           </a>
 
@@ -93,17 +127,37 @@ export default function Navbar({
           </div>
         </div>
 
-        {/* Primary topbar action: existing Reset */}
+        {/* Primary topbar action: Reset with clear busy/done/error feedback */}
         <div className="flex shrink-0 items-center gap-2.5">
           <button
             type="button"
-            onClick={handleReset}
-            disabled={busy}
+            onClick={() => void handleReset()}
+            disabled={resetDisabled}
+            aria-busy={resetState === 'resetting'}
+            aria-live="polite"
             title="Clear all recorded detections (reset counters to zero)"
-            className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-[rgba(148,163,184,0.24)] bg-[#171d29] px-3 text-[12.5px] font-semibold text-[#cbd5e1] transition hover:border-[rgba(244,63,94,0.4)] hover:bg-rose-500/10 hover:text-rose-300 disabled:cursor-not-allowed disabled:opacity-50"
+            className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-[12.5px] font-semibold transition ${resetButtonClasses}`}
           >
-            <RotateCcw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} />
-            <span>{busy ? 'Resetting…' : 'Reset'}</span>
+            {resetState === 'resetting' ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : resetState === 'done' ? (
+              <Check className="h-3.5 w-3.5" />
+            ) : resetState === 'error' ? (
+              <AlertTriangle className="h-3.5 w-3.5" />
+            ) : (
+              <RotateCcw className="h-3.5 w-3.5" />
+            )}
+            <span>
+              {resetState === 'resetting'
+                ? 'Resetting…'
+                : resetState === 'done'
+                  ? clearedCount > 0
+                    ? `Cleared (${clearedCount})`
+                    : 'All clear'
+                  : resetState === 'error'
+                    ? 'Reset failed'
+                    : 'Reset'}
+            </span>
           </button>
         </div>
       </header>
@@ -169,7 +223,7 @@ export default function Navbar({
           <Server className="h-[15px] w-[15px] shrink-0 text-[#8b95a7]" />
           <div className="min-w-0">
             <strong className="block text-[12px] font-semibold text-[#cbd5e1]">
-              SQLInsight engine
+              SQL-Sniffer engine
             </strong>
             <span className="mt-0.5 inline-flex items-center gap-1.5 whitespace-nowrap text-[11.5px]">
               <i

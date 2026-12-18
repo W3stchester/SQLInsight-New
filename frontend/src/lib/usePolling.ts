@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 export interface PollingState<T> {
   data: T | null
   error: string | null
-  loading: boolean
   /** True once at least one successful fetch has completed. */
   ready: boolean
   refresh: () => void
@@ -19,7 +18,6 @@ export function usePolling<T>(
 ): PollingState<T> {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
   const [ready, setReady] = useState(false)
 
   // Keep the latest fetcher without retriggering the effect each render.
@@ -36,8 +34,6 @@ export function usePolling<T>(
     } catch (err) {
       if (signal.aborted || (err as Error).name === 'AbortError') return
       setError((err as Error).message || 'Request failed')
-    } finally {
-      if (!signal.aborted) setLoading(false)
     }
   }, [])
 
@@ -56,5 +52,5 @@ export function usePolling<T>(
     }
   }, [tick, intervalMs, nonce])
 
-  return { data, error, loading, ready, refresh }
+  return { data, error, ready, refresh }
 }
