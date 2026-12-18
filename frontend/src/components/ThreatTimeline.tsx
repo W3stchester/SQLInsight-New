@@ -54,7 +54,7 @@ export default function ThreatTimeline({
   timeseries: TimeseriesBucket[] | null
 }) {
   return (
-    <section id="timeline" className="h-full">
+    <section id="timeline" className="h-full scroll-mt-20">
       <Card className="flex h-full flex-col p-5">
         <SectionHeader
           eyebrow="Last 24 hours"

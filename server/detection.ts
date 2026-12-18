@@ -3,19 +3,33 @@ import fs from 'node:fs'
 import path from 'node:path'
 import readline from 'node:readline'
 
+export interface FeatureContribution {
+  feature: string
+  label: string
+  kind: 'token' | 'bigram' | 'char-ngram' | 'feature' | string
+  weight: number
+  value: number
+  contribution: number
+}
+
 export interface DetectionResult {
   query: string
+  normalized_query: string
+  obfuscation_flags: string[]
   prediction: 0 | 1
   confidence: number
   verdict: 'Suspicious' | 'Normal'
   attack_type: string | null
+  attack_type_method: 'post-detection-rule-tag' | null
+  explanation: FeatureContribution[]
+  latency_ms: number
 }
 
 const DETECT_SCRIPT = path.resolve(process.cwd(), 'ml/detect.py')
 const WEIGHTS_PATH = path.resolve(process.cwd(), 'ml/artifacts/model_weights.json')
 
 interface PendingRequest {
-  resolve: (res: DetectionResult) => void
+  resolve: (res: unknown) => void
   reject: (err: Error) => void
   timer: NodeJS.Timeout
 }
@@ -86,8 +100,10 @@ function ensureWorker(): Promise<void> {
 
       if (typeof msg.error === 'string') {
         req.reject(new Error(msg.error))
+      } else if (msg.results) {
+        req.resolve(msg.results)
       } else if (msg.result) {
-        req.resolve(msg.result as DetectionResult)
+        req.resolve(msg.result)
       } else {
         req.reject(new Error('Invalid response from Python ML worker'))
       }
@@ -155,7 +171,34 @@ export async function detect(queryInput: string | null | undefined): Promise<Det
       reject(new Error('Python ML inference timed out'))
     }, 5000)
 
-    pending.set(id, { resolve, reject, timer })
+    pending.set(id, {
+      resolve: (val) => resolve(val as DetectionResult),
+      reject,
+      timer,
+    })
     worker!.stdin.write(`${JSON.stringify({ id, query })}\n`)
+  })
+}
+
+export async function detectBatch(queries: string[]): Promise<DetectionResult[]> {
+  if (queries.length === 0) return []
+  await ensureWorker()
+  if (!worker || !worker.stdin.writable) {
+    throw new Error('Python ML worker stdin is not writable')
+  }
+
+  const id = nextReqId++
+  return new Promise<DetectionResult[]>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pending.delete(id)
+      reject(new Error('Python ML batch inference timed out'))
+    }, 15000)
+
+    pending.set(id, {
+      resolve: (val) => resolve(val as DetectionResult[]),
+      reject,
+      timer,
+    })
+    worker!.stdin.write(`${JSON.stringify({ id, queries })}\n`)
   })
 }

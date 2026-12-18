@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Check,
   Cpu,
+  FileSpreadsheet,
   LayoutDashboard,
   Loader2,
   Menu,
@@ -18,10 +19,11 @@ import type { HealthResponse } from '../types'
 
 const NAV_LINKS = [
   { href: '#scanner', label: 'Query Scan', icon: ScanLine },
+  { href: '#batch', label: 'Batch & Log', icon: FileSpreadsheet },
   { href: '#overview', label: 'Overview', icon: LayoutDashboard },
   { href: '#timeline', label: 'Timeline & Types', icon: Activity },
   { href: '#feed', label: 'Live Feed', icon: Radio },
-  { href: '#model', label: 'Model Metrics', icon: Cpu },
+  { href: '#model', label: 'Model Lab', icon: Cpu },
 ]
 
 type ResetState = 'idle' | 'resetting' | 'done' | 'error'
@@ -46,6 +48,28 @@ export default function Navbar({
     return () => {
       if (timerRef.current !== null) window.clearTimeout(timerRef.current)
     }
+  }, [])
+
+  useEffect(() => {
+    const ids = NAV_LINKS.map((l) => l.href.slice(1))
+    const els = ids
+      .map((id) => document.getElementById(id))
+      .filter((el): el is HTMLElement => el !== null)
+    if (els.length === 0) return
+
+    const obs = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)
+        if (visible[0]?.target.id) {
+          setActiveHref(`#${visible[0].target.id}`)
+        }
+      },
+      { rootMargin: '-80px 0px -60% 0px', threshold: 0.05 },
+    )
+    els.forEach((el) => obs.observe(el))
+    return () => obs.disconnect()
   }, [])
 
   const handleReset = async () => {

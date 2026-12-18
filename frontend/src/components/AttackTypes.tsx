@@ -46,9 +46,9 @@ export default function AttackTypes({
             hint="Detected techniques will appear here."
           />
         ) : (
-          <div className="flex flex-1 flex-col items-center gap-4 sm:flex-row">
+          <div className="flex flex-1 flex-col items-center gap-3.5 sm:flex-row">
             {/* Donut */}
-            <div className="relative h-48 w-48 shrink-0">
+            <div className="relative h-40 w-40 shrink-0">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
@@ -57,8 +57,8 @@ export default function AttackTypes({
                     nameKey="type"
                     cx="50%"
                     cy="50%"
-                    innerRadius={58}
-                    outerRadius={84}
+                    innerRadius={48}
+                    outerRadius={70}
                     paddingAngle={2}
                     stroke="none"
                     animationDuration={500}
@@ -90,7 +90,7 @@ export default function AttackTypes({
                 <span className="font-mono text-2xl font-bold tabular-nums text-[#f1f5f9]">
                   {total}
                 </span>
-                <span className="text-[11px] uppercase tracking-[0.04em] text-[#647084]">
+                <span className="text-[10.5px] uppercase tracking-[0.04em] text-[#647084]">
                   attacks
                 </span>
               </div>
@@ -106,13 +106,13 @@ export default function AttackTypes({
                       className="h-2 w-2 shrink-0 rounded-[2px]"
                       style={{ backgroundColor: PALETTE[i % PALETTE.length] }}
                     />
-                    <span className="flex-1 truncate text-[12px] text-[#cbd5e1]">
+                    <span className="min-w-0 flex-1 text-[12px] leading-tight text-[#cbd5e1]">
                       {d.type}
                     </span>
-                    <span className="font-mono text-[11.5px] tabular-nums text-[#647084]">
+                    <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-[#647084]">
                       {pct.toFixed(0)}%
                     </span>
-                    <span className="w-7 text-right font-mono text-[12.5px] font-semibold tabular-nums text-[#f1f5f9]">
+                    <span className="w-6 shrink-0 text-right font-mono text-[12.5px] font-semibold tabular-nums text-[#f1f5f9]">
                       {d.count}
                     </span>
                   </div>
