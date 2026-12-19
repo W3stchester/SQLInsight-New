@@ -12,7 +12,7 @@ export default defineConfig({
   // Relative base so the server can serve the built assets from any mount point.
   base: './',
   server: {
-    host: '0.0.0.0',
+    host: process.env.HOST || '127.0.0.1',
     port: 3000,
     allowedHosts: true,
   },

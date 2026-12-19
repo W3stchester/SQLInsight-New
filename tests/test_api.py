@@ -1,0 +1,493 @@
+"""Automated FastAPI integration tests for SQL-Sniffer using TestClient.
+
+Run:
+    python3 -m unittest discover -s tests -v
+"""
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+ROOT_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT_DIR))
+
+from backend.main import app  # noqa: E402
+
+
+class TestFastApiEndpoints(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        from backend.database import init_db
+        init_db()
+        cls.client = TestClient(app)
+
+    def test_health(self) -> None:
+        res = self.client.get("/api/health")
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(body["status"], "ok")
+        self.assertEqual(body["engine"], "fastapi+sklearn")
+        self.assertEqual(body["storage"], "sqlite+sqlalchemy")
+        self.assertTrue(body["model_loaded"])
+
+    def test_model_metrics(self) -> None:
+        res = self.client.get("/api/model")
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertIn("sklearn_version", body)
+        self.assertEqual(len(body["comparison"]), 5)
+        self.assertIn("bias_audit", body["dataset"])
+        self.assertEqual(body["ood_benchmark"]["samples"], 60)
+        self.assertEqual(len(body["figures"]), 6)
+        lr = next(m for m in body["comparison"] if m["id"] == "logistic_regression")
+        self.assertEqual(lr["model_size_kb"], body["headline"]["model_size_kb"])
+
+    def test_scan_validation_and_inference(self) -> None:
+        bad = self.client.post("/api/scan", json={"query": "   "})
+        self.assertEqual(bad.status_code, 400)
+
+        res = self.client.post(
+            "/api/scan",
+            json={
+                "query": "best wireless headphones under 100",
+                "model_id": "linear_svm",
+                "threshold": 0.7,
+                "compare": True,
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(body["verdict"], "Normal")
+        self.assertEqual(body["model_id"], "linear_svm")
+        self.assertEqual(body["threshold"], 0.7)
+        self.assertEqual(len(body["comparison"]), 5)
+
+    def test_compare_endpoint(self) -> None:
+        res = self.client.post(
+            "/api/scan/compare",
+            json={"query": "admin' OR '1'='1'--", "threshold": 0.7},
+        )
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(len(body["models"]), 5)
+        lr = next(m for m in body["models"] if m["id"] == "logistic_regression")
+        self.assertEqual(lr["verdict"], "Suspicious")
+
+    def test_batch_monitor_and_export(self) -> None:
+        empty_batch = self.client.post("/api/scan/batch", json={"csv": "   "})
+        self.assertEqual(empty_batch.status_code, 400)
+        self.assertIn("empty", empty_batch.json()["detail"].lower())
+
+        header_only = self.client.post("/api/scan/batch", json={"csv": "query\n"})
+        self.assertEqual(header_only.status_code, 400)
+        self.assertIn("no data rows", header_only.json()["detail"].lower())
+
+        batch = self.client.post(
+            "/api/scan/batch",
+            json={"csv": "query\n\"admin' OR '1'='1'--\"\n\"blue running shoes\""},
+        )
+        self.assertEqual(batch.status_code, 200)
+        self.assertEqual(batch.json()["total"], 2)
+
+        import time
+        stamp = int(time.time() * 1000)
+        line_a = f'45.83.91.10 - - [18/Dec/2026:12:00:01 +0000] "GET /search?q=admin%27%20OR%20{stamp}%3D{stamp}-- HTTP/1.1" 200 512 "-" "sqlmap/1.7"'
+        line_b = f'192.168.1.5 - - [18/Dec/2026:12:00:02 +0000] "GET /search?q=shoes_{stamp} HTTP/1.1" 200 512 "-" "Mozilla/5.0"'
+
+        log_res = self.client.post("/api/monitor/analyze", json={"lines": line_a})
+        self.assertEqual(log_res.status_code, 200)
+        self.assertEqual(log_res.json()["processed"], 1)
+        self.assertEqual(log_res.json()["skipped_duplicates"], 0)
+
+        # Re-submitting same line should skip it without re-analyzing
+        dup_res = self.client.post("/api/monitor/analyze", json={"lines": f"{line_a}\n{line_b}\n{line_b}"})
+        self.assertEqual(dup_res.status_code, 200)
+        self.assertEqual(dup_res.json()["processed"], 1)
+        self.assertEqual(dup_res.json()["skipped_duplicates"], 2)
+
+        csv_res = self.client.get("/api/events/export?format=csv")
+        self.assertEqual(csv_res.status_code, 200)
+        self.assertIn("text/csv", csv_res.headers["content-type"])
+
+        json_res = self.client.get("/api/events/export?format=json")
+        self.assertEqual(json_res.status_code, 200)
+        self.assertGreaterEqual(json_res.json()["count"], 2)
+
+    def test_source_filter_and_filtered_stats(self) -> None:
+        ev = self.client.get("/api/events?source=csv-batch&limit=500")
+        self.assertEqual(ev.status_code, 200)
+        body = ev.json()
+        rows = body["events"]
+        self.assertTrue(len(rows) > 0)
+        self.assertLessEqual(len(rows), 100)
+        self.assertTrue(all(r["source"] == "csv-batch" for r in rows))
+
+        st = self.client.get("/api/stats?source=csv-batch")
+        self.assertEqual(st.status_code, 200)
+        totals = st.json()["totals"]
+        self.assertEqual(totals["requests"], body["total"])
+        self.assertEqual(totals["attacks"] + totals["normal"], totals["requests"])
+
+        norm_st = self.client.get("/api/stats?verdict=Normal")
+        self.assertEqual(norm_st.status_code, 200)
+        self.assertEqual(norm_st.json()["totals"]["attacks"], 0)
+        self.assertEqual(norm_st.json()["by_type"], [])
+
+    def test_large_batch_limits_and_pagination_export(self) -> None:
+        import csv
+        import io
+        from ml.detect import detect, detect_batch
+        from backend.main import MAX_BATCH_BYTES, MAX_BATCH_ROWS, MAX_BATCH_PREVIEW, MAX_PAGE_SIZE, _parse_csv_queries
+        from backend.database import SessionLocal
+        from backend.models import Event
+
+        # Verify raised limits
+        self.assertEqual(MAX_BATCH_ROWS, 200_000)
+        self.assertEqual(MAX_BATCH_BYTES, 100 * 1024 * 1024)
+        self.assertEqual(MAX_PAGE_SIZE, 100)
+
+        # detect_batch must match detect() exactly
+        sample = ["admin' OR '1'='1--", "blue running shoes", "1 UNION SELECT password FROM users--"]
+        batched = detect_batch(sample)
+        for q, b in zip(sample, batched):
+            single = detect(q)
+            self.assertEqual(b["prediction"], single["prediction"])
+            self.assertAlmostEqual(b["confidence"], single["confidence"], places=3)
+
+        # Row-limit guard works with custom smaller max_rows
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException) as ctx:
+            _parse_csv_queries("query\na\nb\nc", max_rows=2)
+        self.assertEqual(ctx.exception.status_code, 400)
+        self.assertIn("2", ctx.exception.detail)
+
+        # 550 rows (> old 500 export cap and > 300 old batch cap)
+        marker = "unit_batch_cap_marker"
+        csv_lines = ["query"] + [
+            f"\"{marker}_{i}' OR '1'='1--\"" if i % 2 == 0 else f"\"{marker}_shoes_{i}\""
+            for i in range(550)
+        ]
+        try:
+            res = self.client.post("/api/scan/batch", json={"csv": "\n".join(csv_lines)})
+            self.assertEqual(res.status_code, 200)
+            body = res.json()
+            self.assertEqual(body["total"], 550)
+            self.assertTrue(body["truncated"])
+            self.assertEqual(len(body["results"]), MAX_BATCH_PREVIEW)
+
+            # Server-side pagination returns disjoint pages
+            p1 = self.client.get(f"/api/events?q={marker}&page=1&page_size=100").json()
+            p6 = self.client.get(f"/api/events?q={marker}&page=6&page_size=100").json()
+            self.assertEqual(p1["total"], 550)
+            self.assertEqual(p1["total_pages"], 6)
+            self.assertEqual(len(p1["events"]), 100)
+            self.assertEqual(len(p6["events"]), 50)
+            self.assertTrue({e["id"] for e in p1["events"]}.isdisjoint({e["id"] for e in p6["events"]}))
+
+            # Streaming CSV and JSON exports include ALL 550 rows (no 500-row cap)
+            exp_csv = self.client.get(f"/api/events/export?format=csv&q={marker}")
+            self.assertEqual(exp_csv.status_code, 200)
+            parsed_rows = list(csv.reader(io.StringIO(exp_csv.text)))
+            self.assertEqual(len(parsed_rows) - 1, 550)
+
+            exp_json = self.client.get(f"/api/events/export?format=json&q={marker}")
+            self.assertEqual(exp_json.status_code, 200)
+            exp_body = exp_json.json()
+            self.assertEqual(exp_body["count"], 550)
+            self.assertEqual(len(exp_body["events"]), 550)
+
+            st = self.client.get(f"/api/stats?q={marker}")
+            self.assertEqual(st.status_code, 200)
+            self.assertEqual(st.json()["totals"]["requests"], 550)
+            self.assertEqual(st.json()["totals"]["attacks"], body["attacks"])
+            self.assertEqual(st.json()["totals"]["normal"], body["normal"])
+        finally:
+            db = SessionLocal()
+            try:
+                db.query(Event).filter(Event.query.like(f"%{marker}%")).delete(synchronize_session=False)
+                db.commit()
+            finally:
+                db.close()
+
+    def test_alert_settings_encryption_cooldown_digest_and_history(self) -> None:
+        from unittest.mock import patch
+        from backend.alerts import notify_detection, reset_alert_runtime_state
+        from backend.crypto import decrypt_secret, is_encrypted
+        from backend.database import SessionLocal
+        from backend.models import AlertLog, AlertSettings
+
+        reset_alert_runtime_state()
+        db = SessionLocal()
+        try:
+            db.query(AlertSettings).delete()
+            db.query(AlertLog).delete()
+            db.commit()
+
+            get_res = self.client.get("/api/alerts/settings")
+            self.assertEqual(get_res.status_code, 200)
+            cfg = get_res.json()
+            self.assertFalse(cfg["smtp_configured"])
+            self.assertFalse(cfg["password_set"])
+            self.assertNotIn("smtp_password", cfg)
+
+            # Reject bad email and CRLF header injection
+            bad_email = self.client.put("/api/alerts/smtp", json={
+                "smtp_enabled": True, "smtp_host": "smtp.gmail.com", "smtp_port": 587,
+                "smtp_encryption": "STARTTLS", "sender_email": "bad\r\n@evil.com", "recipients": [],
+            })
+            self.assertEqual(bad_email.status_code, 400)
+
+            bad_enc = self.client.put("/api/alerts/smtp", json={
+                "smtp_enabled": True, "smtp_host": "smtp.gmail.com", "smtp_port": 587,
+                "smtp_encryption": "INVALID", "sender_email": "a@example.com", "recipients": [],
+            })
+            self.assertEqual(bad_enc.status_code, 400)
+
+            # Save valid SMTP config with password -> must be stored Fernet-encrypted in SQLite
+            save_res = self.client.put("/api/alerts/smtp", json={
+                "smtp_enabled": True,
+                "smtp_host": "smtp.gmail.com",
+                "smtp_port": 587,
+                "smtp_encryption": "STARTTLS",
+                "smtp_username": "alerts@example.com",
+                "smtp_password": "app-secret-password",
+                "sender_email": "alerts@example.com",
+                "recipients": ["sec@example.com"],
+            })
+            self.assertEqual(save_res.status_code, 200)
+            saved = save_res.json()
+            self.assertTrue(saved["smtp_configured"])
+            self.assertTrue(saved["password_set"])
+            self.assertTrue(saved["password_encrypted"])
+            self.assertNotIn("smtp_password", saved)
+
+            db.expire_all()
+            row = db.query(AlertSettings).filter(AlertSettings.id == 1).first()
+            self.assertIsNotNone(row)
+            self.assertTrue(is_encrypted(row.smtp_password))
+            self.assertNotIn("app-secret-password", row.smtp_password)
+            plain, ok = decrypt_secret(row.smtp_password)
+            self.assertTrue(ok)
+            self.assertEqual(plain, "app-secret-password")
+
+            # Updating without smtp_password preserves saved encrypted password
+            upd_res = self.client.put("/api/alerts/smtp", json={
+                "smtp_enabled": True,
+                "smtp_host": "smtp.gmail.com",
+                "smtp_port": 587,
+                "smtp_encryption": "STARTTLS",
+                "smtp_username": "alerts@example.com",
+                "sender_email": "alerts@example.com",
+                "recipients": ["sec@example.com", "soc@example.com"],
+            })
+            self.assertEqual(upd_res.status_code, 200)
+            self.assertTrue(upd_res.json()["password_set"])
+            self.assertTrue(upd_res.json()["password_encrypted"])
+
+            # Notification rules validation: empty sources rejected
+            bad_notif = self.client.put("/api/alerts/notifications", json={
+                "notify_enabled": True, "active_recipients": ["sec@example.com"],
+                "enabled_sources": [], "min_risk": 75,
+            })
+            self.assertEqual(bad_notif.status_code, 400)
+
+            notif_res = self.client.put("/api/alerts/notifications", json={
+                "notify_enabled": True,
+                "active_recipients": ["sec@example.com"],
+                "enabled_sources": ["scanner", "log-monitor"],
+                "min_risk": 75,
+                "cooldown_seconds": 60,
+                "digest_enabled": False,
+                "digest_interval_minutes": 5,
+            })
+            self.assertEqual(notif_res.status_code, 200)
+            self.assertEqual(notif_res.json()["cooldown_seconds"], 60)
+
+            # Test email sends and logs "sent" in history; failing send logs "failed"
+            with patch("backend.alerts._send_email_sync") as mock_send:
+                test_res = self.client.post("/api/alerts/test", json={})
+                self.assertEqual(test_res.status_code, 200)
+                mock_send.assert_called_once()
+
+            with patch("backend.alerts._send_email_sync", side_effect=RuntimeError("SMTP unreachable")):
+                fail_res = self.client.post("/api/alerts/test", json={})
+                self.assertEqual(fail_res.status_code, 400)
+
+            # Cooldown throttling: first sends, second identical (source, tag) is logged as suppressed
+            sample_ev = {
+                "prediction": 1, "confidence": 0.96, "source": "scanner",
+                "attack_type": "Tautology / Auth Bypass", "query": "admin' OR '1'='1--",
+                "method": "GET", "path": "/search", "ts": "2026-12-19T00:00:00Z",
+            }
+            with patch("backend.alerts._send_email_sync") as mock_send:
+                notify_detection(sample_ev, async_send=False)
+                notify_detection(sample_ev, async_send=False)
+                self.assertEqual(mock_send.call_count, 1)
+
+            hist = self.client.get("/api/alerts/history").json()
+            statuses = [item["status"] for item in hist["items"]]
+            self.assertIn("sent", statuses)
+            self.assertIn("failed", statuses)
+            self.assertIn("suppressed", statuses)
+
+            only_suppressed = self.client.get("/api/alerts/history?status=suppressed").json()
+            self.assertEqual(len(only_suppressed["items"]), 1)
+
+            # Digest mode buffers events and flushes into one summary email
+            self.client.put("/api/alerts/notifications", json={
+                "notify_enabled": True,
+                "active_recipients": ["sec@example.com"],
+                "enabled_sources": ["scanner", "log-monitor"],
+                "min_risk": 75,
+                "cooldown_seconds": 60,
+                "digest_enabled": True,
+                "digest_interval_minutes": 10,
+            })
+            with patch("backend.alerts._send_email_sync") as mock_send:
+                notify_detection(sample_ev, async_send=False)
+                notify_detection({**sample_ev, "attack_type": "Union-based"}, async_send=False)
+                self.assertEqual(mock_send.call_count, 0)
+                self.assertEqual(self.client.get("/api/alerts/settings").json()["pending_digest_count"], 2)
+                flush_res = self.client.post("/api/alerts/digest/flush")
+                self.assertEqual(flush_res.status_code, 200)
+                self.assertEqual(flush_res.json()["count"], 2)
+                self.assertEqual(flush_res.json()["status"], "sent")
+                self.assertEqual(mock_send.call_count, 1)
+
+            # Clear alert history
+            clr = self.client.delete("/api/alerts/history")
+            self.assertEqual(clr.status_code, 200)
+            self.assertEqual(self.client.get("/api/alerts/history").json()["total"], 0)
+        finally:
+            reset_alert_runtime_state()
+            db.query(AlertSettings).delete()
+            db.query(AlertLog).delete()
+            db.commit()
+            db.close()
+
+    def test_global_detection_settings(self) -> None:
+        from backend.database import SessionLocal
+        from backend.models import Event, SystemSettings
+
+        db = SessionLocal()
+        try:
+            orig = self.client.get("/api/settings/detection").json()
+            self.assertIn("default_model_id", orig)
+            self.assertIn("default_threshold", orig)
+
+            bad = self.client.put("/api/settings/detection", json={"default_model_id": "invalid_model", "default_threshold": 0.5})
+            self.assertEqual(bad.status_code, 400)
+
+            upd = self.client.put("/api/settings/detection", json={"default_model_id": "random_forest", "default_threshold": 0.65})
+            self.assertEqual(upd.status_code, 200)
+            self.assertEqual(upd.json()["default_model_id"], "random_forest")
+            self.assertEqual(upd.json()["default_threshold"], 0.65)
+
+            # Batch scan without explicit overrides uses global default model & threshold
+            batch = self.client.post("/api/scan/batch", json={"csv": "query\n\"unit_global_cfg_test\""})
+            self.assertEqual(batch.status_code, 200)
+            self.assertEqual(batch.json()["model_id"], "random_forest")
+            self.assertEqual(batch.json()["threshold"], 0.65)
+
+            # Restore defaults
+            self.client.put("/api/settings/detection", json={
+                "default_model_id": "logistic_regression",
+                "default_threshold": 0.5,
+            })
+        finally:
+            db.query(Event).filter(Event.query.like("%unit_global_cfg_test%")).delete(synchronize_session=False)
+            row = db.query(SystemSettings).filter(SystemSettings.id == 1).first()
+            if row:
+                row.default_model_id = "logistic_regression"
+                row.default_threshold = 0.5
+            db.commit()
+            db.close()
+
+    def test_figures_allowlist_and_openapi(self) -> None:
+        ok_fig = self.client.get("/api/figures/roc_curve.png")
+        self.assertEqual(ok_fig.status_code, 200)
+        self.assertIn("image/png", ok_fig.headers["content-type"])
+
+        bad_fig = self.client.get("/api/figures/not_allowed.png")
+        self.assertEqual(bad_fig.status_code, 404)
+
+        docs = self.client.get("/docs")
+        self.assertEqual(docs.status_code, 200)
+
+    def test_safe_h11_upgrade_header_handling(self) -> None:
+        import h11
+        from backend.server import _strip_non_ws_upgrade
+
+        # Unsupported h2c upgrade should drop Upgrade header and upgrade token
+        h2c_req = h11.Request(
+            method=b"GET",
+            target=b"/",
+            headers=[
+                (b"host", b"localhost:3000"),
+                (b"connection", b"Upgrade, HTTP2-Settings, keep-alive"),
+                (b"upgrade", b"h2c"),
+            ],
+            http_version=b"1.1",
+        )
+        cleaned_h2c = _strip_non_ws_upgrade(h2c_req)
+        header_map = {k.lower(): v for k, v in cleaned_h2c.headers}
+        self.assertNotIn(b"upgrade", header_map)
+        self.assertNotIn(b"upgrade", header_map.get(b"connection", b"").lower())
+        self.assertIn(b"keep-alive", header_map.get(b"connection", b"").lower())
+
+        # Connection: Upgrade with no Upgrade header should drop the upgrade token
+        bare_req = h11.Request(
+            method=b"GET",
+            target=b"/api/health",
+            headers=[
+                (b"host", b"localhost:3000"),
+                (b"connection", b"Upgrade"),
+            ],
+            http_version=b"1.1",
+        )
+        cleaned_bare = _strip_non_ws_upgrade(bare_req)
+        self.assertNotIn(b"connection", {k.lower() for k, _ in cleaned_bare.headers})
+
+        # Valid WebSocket upgrade must remain untouched
+        ws_req = h11.Request(
+            method=b"GET",
+            target=b"/ws",
+            headers=[
+                (b"host", b"localhost:3000"),
+                (b"connection", b"Upgrade"),
+                (b"upgrade", b"WebSocket"),
+            ],
+            http_version=b"1.1",
+        )
+        self.assertIs(_strip_non_ws_upgrade(ws_req), ws_req)
+
+    def test_ensure_runtime_deps(self) -> None:
+        from unittest.mock import patch
+        from backend.server import _ensure_runtime_deps
+
+        # Already installed -> no subprocess call
+        with patch("backend.server.subprocess.run") as mock_run:
+            _ensure_runtime_deps()
+            mock_run.assert_not_called()
+
+        # Simulate missing h11 on fresh root container with apt-get
+        def fake_find_spec(name: str):
+            return None if name == "h11" else object()
+
+        with (
+            patch("backend.server.importlib.util.find_spec", side_effect=fake_find_spec),
+            patch("backend.server.shutil.which", return_value="/usr/bin/apt-get"),
+            patch("backend.server.os.geteuid", return_value=0),
+            patch("backend.server.subprocess.run") as mock_run,
+        ):
+            _ensure_runtime_deps()
+            self.assertEqual(mock_run.call_count, 2)
+            install_cmd = mock_run.call_args_list[1].args[0]
+            self.assertIn("python3-h11", install_cmd)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -38,7 +38,7 @@ export default function KpiCards({ stats, modelAccuracy }: KpiProps) {
         valueColor="text-[#7dd3fc]"
         label="Requests Scanned"
         value={thousands(stats.totals.requests)}
-        sub={`${stats.totals.normal} normal · ${stats.totals.attacks} flagged`}
+        sub={`${thousands(stats.totals.normal)} normal - ${thousands(stats.totals.attacks)} flagged`}
         spark={spark}
         sparkKey="total"
         sparkColor="#38bdf8"
@@ -49,7 +49,7 @@ export default function KpiCards({ stats, modelAccuracy }: KpiProps) {
         valueColor="text-[#fda4af]"
         label="Attacks Detected"
         value={thousands(stats.totals.attacks)}
-        sub={`${stats.last_24h.attacks} in last 24h`}
+        sub={`${thousands(stats.last_24h.attacks)} in last 24h`}
         spark={spark}
         sparkKey="a"
         sparkColor="#f43f5e"
@@ -73,7 +73,7 @@ export default function KpiCards({ stats, modelAccuracy }: KpiProps) {
         value={`${(modelAccuracy ?? stats.model?.accuracy ?? 0).toFixed(2)}%`}
         sub={
           stats.model
-            ? `F1 ${stats.model.f1.toFixed(1)} · P ${stats.model.precision.toFixed(1)}`
+            ? `F1 ${stats.model.f1.toFixed(1)} - P ${stats.model.precision.toFixed(1)}`
             : 'Evaluation ready'
         }
         spark={spark}

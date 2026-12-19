@@ -1,22 +1,28 @@
-"""Preprocessing, deduplication, leakage control & feature extraction for SQL-Sniffer.
+"""Preprocessing, deduplication, leakage control & scikit-learn feature builders.
 
-Pure Python 3.11 implementation with zero external ML dependencies:
+Uses standard scientific Python libraries (pandas, numpy, scikit-learn):
+  * Dataset loading   : pandas.read_csv with robust fallback handling.
   * Deduplication     : Removes duplicate normalized queries; drops label conflicts.
-  * Leakage Control   : Verifies 0 overlap between train and test normalized queries.
-  * Sparse Features   : SQL-aware word 1-2 grams + char_wb 3-5 grams (log-TF weights).
-  * Structural Vector : Compact 22-feature numeric vector for Random Forest.
+  * Leakage control   : Verifies 0 normalized-query overlap between train and test.
+  * Text features     : FeatureUnion of SQL-aware word (1-2) + char_wb (3-5) TfidfVectorizer.
+  * Structural vector : Compact 22-feature NumPy vector for RandomForestClassifier.
 """
 from __future__ import annotations
 
-import csv
 import math
 import re
 from collections import Counter
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.pipeline import FeatureUnion
+
 from ml.normalize import analyze_obfuscation, normalize_query
 
-SQL_TOKEN_PATTERN = re.compile(r"\b\w+\b|[^\w\s]", re.UNICODE)
+SQL_TOKEN_PATTERN = r"\b\w+\b|[^\w\s]"
+_SQL_TOKEN_RE = re.compile(SQL_TOKEN_PATTERN, re.UNICODE)
 
 SQL_KEYWORDS = (
     "select", "union", "insert", "update", "delete", "drop", "alter", "create",
@@ -60,33 +66,53 @@ STRUCTURAL_FEATURE_NAMES: list[str] = [
 
 
 def load_dataset(path: str | Path) -> list[tuple[str, int]]:
-    """Load a {Query, Label} CSV robustly (handles non-UTF-8 bytes & multiline quotes)."""
-    rows: list[tuple[str, int]] = []
-    with open(path, "r", encoding="utf-8", errors="replace", newline="") as f:
-        reader = csv.reader(f)
-        header = next(reader, None)
-        if not header:
-            return rows
-        cols = {c.lower().strip(): i for i, c in enumerate(header)}
-        q_idx = cols.get("query", 0)
-        l_idx = cols.get("label", len(header) - 1)
+    """Load a {Query, Label} CSV with pandas and filter to valid binary labels."""
+    df = pd.read_csv(path, encoding="utf-8", encoding_errors="replace")
+    cols = {c.lower().strip(): c for c in df.columns}
+    q_col = cols.get("query", df.columns[0])
+    l_col = cols.get("label", df.columns[-1])
 
-        for raw_row in reader:
-            if len(raw_row) <= max(q_idx, l_idx):
-                continue
-            query = raw_row[q_idx]
-            if not query or not query.strip():
-                continue
-            try:
-                label = int(float(raw_row[l_idx].strip()))
-            except ValueError:
-                continue
-            if label in (0, 1):
-                rows.append((query, label))
+    rows: list[tuple[str, int]] = []
+    for query, label in zip(df[q_col], df[l_col]):
+        if pd.isna(query) or pd.isna(label):
+            continue
+        q_str = str(query)
+        if not q_str.strip():
+            continue
+        try:
+            y = int(float(label))
+        except (TypeError, ValueError):
+            continue
+        if y in (0, 1):
+            rows.append((q_str, y))
     return rows
 
 
-def deduplicate_dataset(rows: list[tuple[str, int]]) -> tuple[list[tuple[str, int]], dict[str, int]]:
+def analyze_dataset_bias(rows: list[tuple[str, int]]) -> dict[str, int]:
+    """Quantify known benign SQL-keyword bias in the source corpus."""
+    benign_select = 0
+    benign_union_select = 0
+    benign_wp = 0
+    for q, y in rows:
+        if y != 0:
+            continue
+        ql = q.lower()
+        if "select" in ql:
+            benign_select += 1
+        if "union select" in ql:
+            benign_union_select += 1
+        if "wp_" in ql:
+            benign_wp += 1
+    return {
+        "benign_with_select": benign_select,
+        "benign_with_union_select": benign_union_select,
+        "benign_with_wp_prefix": benign_wp,
+    }
+
+
+def deduplicate_dataset(
+    rows: list[tuple[str, int]],
+) -> tuple[list[tuple[str, int]], dict[str, int]]:
     """Deduplicate by normalized query string; drop entries with conflicting labels."""
     grouped: dict[str, set[int]] = {}
     first_raw: dict[str, str] = {}
@@ -107,8 +133,7 @@ def deduplicate_dataset(rows: list[tuple[str, int]]) -> tuple[list[tuple[str, in
         if len(label_set) > 1:
             conflicts += 1
             continue
-        label = next(iter(label_set))
-        deduped.append((first_raw[key], label))
+        deduped.append((first_raw[key], next(iter(label_set))))
 
     stats = {
         "raw_rows": len(rows),
@@ -123,12 +148,52 @@ def check_leakage(train_queries: list[str], test_queries: list[str]) -> dict[str
     """Verify exact normalized-query overlap between train and test splits."""
     train_keys = {normalize_query(q) for q in train_queries}
     test_keys = {normalize_query(q) for q in test_queries}
-    overlap = train_keys & test_keys
     return {
         "train_unique": len(train_keys),
         "test_unique": len(test_keys),
-        "overlap_count": len(overlap),
+        "overlap_count": len(train_keys & test_keys),
     }
+
+
+def prepare_texts(queries: list[str], use_normalization: bool = True) -> list[str]:
+    """Prepare queries for TfidfVectorizer (either normalized or raw lowercased)."""
+    if use_normalization:
+        return [normalize_query(q) for q in queries]
+    return [("" if q is None else str(q)).lower() for q in queries]
+
+
+def build_tfidf_vectorizer(min_df: int = 2) -> FeatureUnion:
+    """Create the standard scikit-learn SQL-aware word + char_wb TF-IDF FeatureUnion."""
+    word_vec = TfidfVectorizer(
+        token_pattern=SQL_TOKEN_PATTERN,
+        ngram_range=(1, 2),
+        min_df=min_df,
+        sublinear_tf=True,
+        lowercase=False,
+        dtype=np.float32,
+    )
+    char_vec = TfidfVectorizer(
+        analyzer="char_wb",
+        ngram_range=(3, 5),
+        min_df=min_df,
+        sublinear_tf=True,
+        lowercase=False,
+        dtype=np.float32,
+    )
+    return FeatureUnion([("word", word_vec), ("char", char_vec)])
+
+
+def get_feature_names(vectorizer: FeatureUnion) -> list[str]:
+    """Return human-readable prefixed feature names aligned with FeatureUnion columns."""
+    names: list[str] = []
+    for name, trans in vectorizer.transformer_list:
+        prefix = "w:" if name == "word" else "c:"
+        for term in trans.get_feature_names_out():
+            if name == "word" and " " in term:
+                names.append(f"b:{term}")
+            else:
+                names.append(f"{prefix}{term}")
+    return names
 
 
 def _shannon_entropy(text: str) -> float:
@@ -136,43 +201,15 @@ def _shannon_entropy(text: str) -> float:
         return 0.0
     counts = Counter(text)
     length = len(text)
-    ent = 0.0
-    for cnt in counts.values():
-        p = cnt / length
-        ent -= p * math.log2(p)
-    return ent
-
-
-def extract_features(query: str, use_normalization: bool = True) -> dict[str, float]:
-    """Extract SQL-aware word 1-2 grams and char_wb 3-5 grams with log-TF weights."""
-    s = normalize_query(query) if use_normalization else ("" if query is None else str(query)).lower()
-    counts: Counter[str] = Counter()
-
-    tokens = SQL_TOKEN_PATTERN.findall(s)
-    num_tokens = len(tokens)
-    for i, tok in enumerate(tokens):
-        counts[f"w:{tok}"] += 1
-        if i + 1 < num_tokens:
-            counts[f"b:{tok} {tokens[i + 1]}"] += 1
-
-    for word in s.split():
-        padded = f" {word} "
-        length = len(padded)
-        for n in (3, 4, 5):
-            if length < n:
-                continue
-            for k in range(length - n + 1):
-                counts[f"c:{padded[k : k + n]}"] += 1
-
-    return {feat: 1.0 + math.log(cnt) for feat, cnt in counts.items()}
+    return -sum((c / length) * math.log2(c / length) for c in counts.values())
 
 
 def extract_structural_features(query: str) -> list[float]:
-    """Extract 22 compact numeric features tailored for tree-based Random Forest."""
+    """Extract 22 compact numeric SQL features for RandomForestClassifier."""
     raw = "" if query is None else str(query)
     norm = normalize_query(raw)
     length = max(1, len(norm))
-    tokens = SQL_TOKEN_PATTERN.findall(norm)
+    tokens = _SQL_TOKEN_RE.findall(norm)
     words = [t for t in tokens if t.isalnum()]
     word_count = len(words)
 
@@ -215,41 +252,6 @@ def extract_structural_features(query: str) -> list[float]:
     ]
 
 
-class FeatureVectorizer:
-    """Log-TF vectorizer with min_df filtering (shared across train/test/CV)."""
-
-    def __init__(self, min_df: int = 2, use_normalization: bool = True) -> None:
-        self.min_df = min_df
-        self.use_normalization = use_normalization
-        self.vocab: dict[str, int] = {}
-
-    def fit_transform(self, queries: list[str]) -> list[list[tuple[int, float]]]:
-        doc_freq: Counter[str] = Counter()
-        extracted: list[dict[str, float]] = []
-        for q in queries:
-            feats = extract_features(q, use_normalization=self.use_normalization)
-            extracted.append(feats)
-            for feat in feats:
-                doc_freq[feat] += 1
-
-        self.vocab = {}
-        idx = 0
-        for feat, df in doc_freq.items():
-            if df >= self.min_df:
-                self.vocab[feat] = idx
-                idx += 1
-
-        return [
-            [(self.vocab[f], v) for f, v in feats.items() if f in self.vocab]
-            for feats in extracted
-        ]
-
-    def transform(self, queries: list[str]) -> list[list[tuple[int, float]]]:
-        return [
-            [
-                (self.vocab[f], v)
-                for f, v in extract_features(q, use_normalization=self.use_normalization).items()
-                if f in self.vocab
-            ]
-            for q in queries
-        ]
+def extract_structural_matrix(queries: list[str]) -> np.ndarray:
+    """Return a 2D float32 NumPy matrix of structural SQL features."""
+    return np.asarray([extract_structural_features(q) for q in queries], dtype=np.float32)

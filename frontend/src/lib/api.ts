@@ -1,8 +1,9 @@
-// Thin fetch wrappers around the SQL-Sniffer API.
-// All paths are RELATIVE so they work seamlessly on the same origin.
-
+// Thin fetch wrappers around the SQL-Sniffer FastAPI backend.
 import type {
+  AlertHistoryResponse,
+  AlertSettings,
   BatchScanResponse,
+  DetectionSettings,
   EventFilterParams,
   EventsResponse,
   HealthResponse,
@@ -12,95 +13,109 @@ import type {
   StatsResponse,
 } from '../types'
 
+// FastAPI returns `{ detail: "..." }`; fallback handles generic `{ error: "..." }`.
+async function readError(res: Response, fallback: string): Promise<string> {
+  const data = (await res.json().catch(() => null)) as { detail?: unknown; error?: string } | null
+  if (typeof data?.detail === 'string' && data.detail) return data.detail
+  if (Array.isArray(data?.detail) && data.detail.length > 0) {
+    const first = data.detail[0] as { msg?: string }
+    if (first?.msg) return first.msg
+  }
+  if (data?.error) return data.error
+  return `${fallback} (HTTP ${res.status})`
+}
+
 async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   const res = await fetch(url, { signal, headers: { Accept: 'application/json' } })
-  if (!res.ok) {
-    throw new Error(`Request failed (${res.status}) for ${url}`)
-  }
+  if (!res.ok) throw new Error(await readError(res, `Request failed for ${url}`))
   return (await res.json()) as T
 }
 
-function buildFilterParams(filter: EventFilterParams = {}): URLSearchParams {
+function buildFilterParams(filter: EventFilterParams = {}, includePaging = true): URLSearchParams {
   const params = new URLSearchParams()
-  if (filter.limit) params.set('limit', String(filter.limit))
+  if (includePaging) {
+    if (filter.page && filter.page > 0) params.set('page', String(filter.page))
+    if (filter.page_size && filter.page_size > 0) params.set('page_size', String(filter.page_size))
+    else if (filter.limit) params.set('limit', String(filter.limit))
+  }
   if (filter.verdict && filter.verdict !== 'all') params.set('verdict', filter.verdict)
   if (filter.attack_type && filter.attack_type !== 'all') params.set('attack_type', filter.attack_type)
+  if (filter.source && filter.source !== 'all') params.set('source', filter.source)
   if (filter.min_risk && filter.min_risk > 0) params.set('min_risk', String(filter.min_risk))
   if (filter.q && filter.q.trim()) params.set('q', filter.q.trim())
   if (filter.hours && filter.hours > 0) params.set('hours', String(filter.hours))
   return params
 }
 
-export function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
-  return getJson<HealthResponse>('/api/health', signal)
+export const getHealth = (signal?: AbortSignal) => getJson<HealthResponse>('/api/health', signal)
+
+export function getStats(filter: EventFilterParams = {}, signal?: AbortSignal): Promise<StatsResponse> {
+  const qs = buildFilterParams(filter, false).toString()
+  return getJson<StatsResponse>(qs ? `/api/stats?${qs}` : '/api/stats', signal)
 }
 
-export function getStats(signal?: AbortSignal): Promise<StatsResponse> {
-  return getJson<StatsResponse>('/api/stats', signal)
+export const getModel = (signal?: AbortSignal) => getJson<ModelResponse>('/api/model', signal)
+
+export const getDetectionSettings = (signal?: AbortSignal) =>
+  getJson<DetectionSettings>('/api/settings/detection', signal)
+
+export async function saveDetectionSettings(payload: {
+  default_model_id: string
+  default_threshold: number
+}): Promise<DetectionSettings> {
+  const res = await fetch('/api/settings/detection', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  if (!res.ok) throw new Error(await readError(res, 'Failed to save detection settings'))
+  return (await res.json()) as DetectionSettings
 }
 
-export function getModel(signal?: AbortSignal): Promise<ModelResponse> {
-  return getJson<ModelResponse>('/api/model', signal)
-}
-
-export function getEvents(
-  filter: EventFilterParams = {},
-  signal?: AbortSignal,
-): Promise<EventsResponse> {
-  const params = buildFilterParams({ limit: 100, ...filter })
+export function getEvents(filter: EventFilterParams = {}, signal?: AbortSignal): Promise<EventsResponse> {
+  const params = buildFilterParams({ page: 1, page_size: 25, ...filter }, true)
   return getJson<EventsResponse>(`/api/events?${params.toString()}`, signal)
 }
 
 export function buildExportUrl(format: 'csv' | 'json', filter: EventFilterParams = {}): string {
-  const params = buildFilterParams(filter)
+  const params = buildFilterParams(filter, false)
   params.set('format', format)
   return `/api/events/export?${params.toString()}`
 }
 
 export async function postReset(signal?: AbortSignal): Promise<{ status: string; cleared: number }> {
-  const res = await fetch('/api/reset', {
-    method: 'POST',
-    headers: { Accept: 'application/json' },
-    signal,
-  })
-  if (!res.ok) {
-    throw new Error(`Reset failed (${res.status})`)
-  }
+  const res = await fetch('/api/reset', { method: 'POST', headers: { Accept: 'application/json' }, signal })
+  if (!res.ok) throw new Error(await readError(res, 'Reset failed'))
   return (await res.json()) as { status: string; cleared: number }
 }
 
 export async function postScan(
   query: string,
+  options: { model_id?: string; threshold?: number; compare?: boolean } = {},
   signal?: AbortSignal,
 ): Promise<ScanEvent> {
   const res = await fetch('/api/scan', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ query }),
+    body: JSON.stringify({ query, ...options }),
     signal,
   })
-  if (!res.ok) {
-    throw new Error(`Scan failed (${res.status})`)
-  }
+  if (!res.ok) throw new Error(await readError(res, 'Scan failed'))
   return (await res.json()) as ScanEvent
 }
 
-export async function postBatchScan(csv: string): Promise<BatchScanResponse> {
+export async function postBatchScan(csv: string, signal?: AbortSignal): Promise<BatchScanResponse> {
   const res = await fetch('/api/scan/batch', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ csv }),
+    signal,
   })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) {
-    throw new Error((data as { error?: string }).error || `Batch scan failed (${res.status})`)
-  }
-  return data as BatchScanResponse
+  if (!res.ok) throw new Error(await readError(res, 'Batch scan failed'))
+  return (await res.json()) as BatchScanResponse
 }
 
-export function getMonitorStatus(signal?: AbortSignal): Promise<MonitorStatus> {
-  return getJson<MonitorStatus>('/api/monitor/status', signal)
-}
+export const getMonitorStatus = (signal?: AbortSignal) => getJson<MonitorStatus>('/api/monitor/status', signal)
 
 export async function postMonitorStart(logPath: string): Promise<MonitorStatus> {
   const res = await fetch('/api/monitor/start', {
@@ -108,28 +123,98 @@ export async function postMonitorStart(logPath: string): Promise<MonitorStatus> 
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ log_path: logPath }),
   })
-  if (!res.ok) throw new Error(`Failed to start monitor (${res.status})`)
+  if (!res.ok) throw new Error(await readError(res, 'Failed to start monitor'))
   return (await res.json()) as MonitorStatus
 }
 
 export async function postMonitorStop(): Promise<MonitorStatus> {
-  const res = await fetch('/api/monitor/stop', {
-    method: 'POST',
-    headers: { Accept: 'application/json' },
-  })
-  if (!res.ok) throw new Error(`Failed to stop monitor (${res.status})`)
+  const res = await fetch('/api/monitor/stop', { method: 'POST', headers: { Accept: 'application/json' } })
+  if (!res.ok) throw new Error(await readError(res, 'Failed to stop monitor'))
   return (await res.json()) as MonitorStatus
 }
 
-export async function postMonitorAnalyze(lines: string): Promise<{ processed: number; attacks: number }> {
+export async function postMonitorAnalyze(
+  lines: string,
+): Promise<{ processed: number; attacks: number; skipped_duplicates?: number }> {
   const res = await fetch('/api/monitor/analyze', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ lines }),
   })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) {
-    throw new Error((data as { error?: string }).error || `Log analysis failed (${res.status})`)
-  }
-  return data as { processed: number; attacks: number }
+  if (!res.ok) throw new Error(await readError(res, 'Log analysis failed'))
+  return (await res.json()) as { processed: number; attacks: number; skipped_duplicates?: number }
+}
+
+export const getAlertSettings = (signal?: AbortSignal) =>
+  getJson<AlertSettings>('/api/alerts/settings', signal)
+
+export async function saveAlertSmtp(payload: {
+  smtp_enabled: boolean
+  smtp_host: string
+  smtp_port: number
+  smtp_encryption: string
+  smtp_username: string
+  smtp_password?: string
+  clear_password?: boolean
+  sender_email: string
+  recipients: string[]
+}): Promise<AlertSettings> {
+  const res = await fetch('/api/alerts/smtp', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  if (!res.ok) throw new Error(await readError(res, 'Failed to save SMTP settings'))
+  return (await res.json()) as AlertSettings
+}
+
+export async function saveAlertNotifications(payload: {
+  notify_enabled: boolean
+  active_recipients: string[]
+  enabled_sources: string[]
+  min_risk: number
+  cooldown_seconds: number
+  digest_enabled: boolean
+  digest_interval_minutes: number
+}): Promise<AlertSettings> {
+  const res = await fetch('/api/alerts/notifications', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  if (!res.ok) throw new Error(await readError(res, 'Failed to save notification rules'))
+  return (await res.json()) as AlertSettings
+}
+
+export async function sendTestAlert(recipient?: string): Promise<{ status: string; recipients: string[] }> {
+  const res = await fetch('/api/alerts/test', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(recipient ? { recipient } : {}),
+  })
+  if (!res.ok) throw new Error(await readError(res, 'Failed to send test email'))
+  return (await res.json()) as { status: string; recipients: string[] }
+}
+
+export function getAlertHistory(
+  params: { limit?: number; status?: string } = {},
+  signal?: AbortSignal,
+): Promise<AlertHistoryResponse> {
+  const qs = new URLSearchParams()
+  if (params.limit) qs.set('limit', String(params.limit))
+  if (params.status && params.status !== 'all') qs.set('status', params.status)
+  const suffix = qs.toString()
+  return getJson<AlertHistoryResponse>(suffix ? `/api/alerts/history?${suffix}` : '/api/alerts/history', signal)
+}
+
+export async function clearAlertHistory(): Promise<{ status: string; cleared: number }> {
+  const res = await fetch('/api/alerts/history', { method: 'DELETE', headers: { Accept: 'application/json' } })
+  if (!res.ok) throw new Error(await readError(res, 'Failed to clear alert history'))
+  return (await res.json()) as { status: string; cleared: number }
+}
+
+export async function flushAlertDigest(): Promise<{ status: string; count: number }> {
+  const res = await fetch('/api/alerts/digest/flush', { method: 'POST', headers: { Accept: 'application/json' } })
+  if (!res.ok) throw new Error(await readError(res, 'Failed to flush digest'))
+  return (await res.json()) as { status: string; count: number }
 }

@@ -2,9 +2,9 @@
 
 IMPORTANT (for thesis clarity):
   1. `RegexBaseline` is the NON-ML baseline used solely to compare classical
-     WAF rules against ML models on the same unseen held-out test set.
+     WAF rules against scikit-learn ML models on the same unseen held-out test set.
   2. `tag_attack_type` is **post-detection rule tagging** — it assigns a
-     human-readable attack category AFTER the ML model flags a query as
+     human-readable attack category AFTER the binary ML model flags a query as
      malicious. It is NOT a multi-class ML classifier.
 """
 from __future__ import annotations
@@ -25,15 +25,15 @@ ATTACK_TYPE_RULES: list[tuple[str, re.Pattern[str]]] = [
 ]
 
 # Classic WAF signature set used as the non-ML comparison baseline.
-BASELINE_RULES: list[re.Pattern[str]] = [
-    re.compile(r"(\bor\b|\band\b)\s+['\"]?\d+['\"]?\s*=\s*['\"]?\d+", re.I),
-    re.compile(r"['\"]\s*(\bor\b|\band\b)\s+['\"]?\w+['\"]?\s*=\s*['\"]?\w+", re.I),
-    re.compile(r"\bunion\b(\s+all)?\s+select\b", re.I),
-    re.compile(r";\s*(drop|delete|insert|update|alter|create|truncate|exec)\b", re.I),
-    re.compile(r"\b(sleep|pg_sleep|benchmark)\s*\(", re.I),
-    re.compile(r"\bwaitfor\s+delay\b", re.I),
-    re.compile(r"\b(information_schema|xp_cmdshell|sp_executesql|extractvalue|updatexml)\b", re.I),
-    re.compile(r"(--|#|/\*)", re.I),
+BASELINE_RULES: list[tuple[str, re.Pattern[str]]] = [
+    ("tautology_num", re.compile(r"(\bor\b|\band\b)\s+['\"]?\d+['\"]?\s*=\s*['\"]?\d+", re.I)),
+    ("tautology_str", re.compile(r"['\"]\s*(\bor\b|\band\b)\s+['\"]?\w+['\"]?\s*=\s*['\"]?\w+", re.I)),
+    ("union_select", re.compile(r"\bunion\b(\s+all)?\s+select\b", re.I)),
+    ("stacked_query", re.compile(r";\s*(drop|delete|insert|update|alter|create|truncate|exec)\b", re.I)),
+    ("time_blind_fn", re.compile(r"\b(sleep|pg_sleep|benchmark)\s*\(", re.I)),
+    ("waitfor_delay", re.compile(r"\bwaitfor\s+delay\b", re.I)),
+    ("schema_or_error", re.compile(r"\b(information_schema|xp_cmdshell|sp_executesql|extractvalue|updatexml)\b", re.I)),
+    ("sql_comment", re.compile(r"(--|#|/\*)", re.I)),
 ]
 
 
@@ -50,13 +50,13 @@ class RegexBaseline:
 
     name = "Regex Baseline"
 
-    def predict_one(self, query: str) -> int:
+    def matched_rules(self, query: str) -> list[str]:
         if not query:
-            return 0
-        for pattern in BASELINE_RULES:
-            if pattern.search(query):
-                return 1
-        return 0
+            return []
+        return [label for label, pattern in BASELINE_RULES if pattern.search(query)]
+
+    def predict_one(self, query: str) -> int:
+        return 1 if self.matched_rules(query) else 0
 
     def predict_proba(self, queries: list[str]) -> list[float]:
         # Hard binary decisions represented as 0.0 / 1.0 for uniform evaluation.

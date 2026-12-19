@@ -78,7 +78,7 @@ export default function AttackTypes({
                             {p.payload.type}
                           </div>
                           <div className="font-mono text-[#8b95a7]">
-                            {p.value} events · {pct}%
+                            {p.value} events - {pct}%
                           </div>
                         </div>
                       )

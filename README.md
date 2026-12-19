@@ -1,171 +1,106 @@
-<div align="center">
+# SQL-Sniffer
 
-# 🛡️ SQL-Sniffer
+**Machine-Learning Intrusion Detection System for SQL Injection Attacks**
 
-### Machine-Learning Intrusion Detection System for SQL Injection Attacks
-
-*Real-time detection · live monitoring dashboard*
-
-Built with **Python + scikit-learn** (logistic regression) and a **React** dashboard,
-served by **Flask**. Reproduces and **improves on** the bachelor thesis
-*"Machine Learning-Based Intrusion Detection System for Detecting SQL Injection
-Attacks in Web Applications"* (Alqaiyas Qasim Al Sulaimi, German University of
-Technology in Oman).
-
-</div>
+SQL-Sniffer is built with a **100% Python backend (`FastAPI` + `SQLAlchemy` + `Pydantic` + `pandas` + `scikit-learn` + `cryptography`)** and a **React (`Vite` + `TypeScript` + `Tailwind`)** dashboard.
 
 ---
 
-## ✨ What it does
+## Tech Stack
 
-SQL-Sniffer inspects incoming web requests, classifies each query as **malicious**
-or **benign** with a trained logistic-regression model, **records** every
-detection, and visualizes the
-threat landscape on a live **dashboard** — exactly the system described in the
-thesis, rebuilt as a modern, runnable product.
-
-- 🧠 **Accurate ML detection** — logistic regression over SQL-aware word + character n-grams.
-- ⚡ **Real-time** — inline API detection **and** a thesis-faithful `tail -f` access-log monitor.
-- 📊 **Live dashboard** — KPIs, threat timeline, attack-type breakdown, and a live detection feed.
-- 🔬 **Interactive scanner** — paste any query and get an instant verdict + confidence.
-- 🍎 **Clone-and-run on macOS** — model and dashboard are pre-built; only `pip install` is required.
+- **Backend API:** `FastAPI` + `Uvicorn` (interactive OpenAPI / Swagger UI available at **`/docs`**)
+- **Database & ORM:** `SQLAlchemy` over embedded SQLite with WAL mode & indexes (`runtime/sql-sniffer.db`)
+- **Validation, CSV & Security:** `Pydantic` request schemas, `pandas` CSV batch parsing, streaming CSV/JSON exports, and `cryptography` (Fernet) encryption for SMTP credentials at rest
+- **Machine Learning:** `scikit-learn` (`FeatureUnion` of word `1-2` + `char_wb` `3-5` `TfidfVectorizer`s), `joblib`, `numpy`, `scipy`, `matplotlib`
+- **Frontend:** `React 19`, `Vite`, `TypeScript`, `Tailwind CSS`, `Recharts`
 
 ---
 
-## 📈 Results — it beats the thesis baseline
+## Dashboard Tabs & Key Features
 
-| Metric | Thesis Exp 1 | **SQL-Sniffer Exp 1** | Thesis Exp 2 | **SQL-Sniffer Exp 2 (full)** | **SQL-Sniffer Exp 2 (honest unseen)** |
-|---|---|---|---|---|---|
-| Accuracy | 99.08% | **99.71%** | 84.51% | **92.36%** | **90.35%** |
-| Precision | 99.03% | **99.96%** | 79.04% | **98.74%** | **98.49%** |
-| Recall | 98.47% | **99.25%** | 95.88% | 86.52% | 84.23% |
-| F1 | 98.75% | **99.60%** | 86.65% | **92.23%** | **90.80%** |
-
-- **Experiment 1** = held-out 20% of `Modified_SQL_Dataset.csv` (~30.9k rows).
-- **Experiment 2** = generalisation to `clean_sql_dataset.csv` (~148k rows). Because the training set is ~entirely contained in this file, we also report **unseen-only** — the honest generalisation number — which still **beats the thesis's 84.51% by ~6 points**.
-
-> Numbers are produced by `python ml/train_model.py` and stored in
-> [`ml/artifacts/metrics.json`](ml/artifacts/metrics.json). See [`docs/MODEL.md`](docs/MODEL.md).
-
----
-
-## 🚀 Quick start (macOS)
-
-```bash
-git clone <your-repo-url> sql-sniffer
-cd sql-sniffer
-
-./run.sh           # creates venv, installs deps, starts the server
-```
-
-Then open **http://127.0.0.1:5000**.
-
-Generate some live traffic in a second terminal:
-
-```bash
-source .venv/bin/activate
-python backend/simulate_traffic.py 60 0.35     # 60 requests, ~35% attacks
-python backend/simulate_traffic.py loop        # continuous stream
-```
-
-> No build step needed: the React dashboard is pre-built into `frontend/dist/`
-> and the model is pre-trained in `ml/artifacts/`. Full guide:
-> [`docs/DEPLOYMENT_MAC.md`](docs/DEPLOYMENT_MAC.md).
-
-### Monitor a real web server (thesis-faithful)
-
-```bash
-python backend/monitor.py /var/log/apache2/access.log
-```
+1. **Dashboard**
+   - KPI summary cards, 24-hour Threat Timeline, Attack Type breakdown, and **Recent Detection Events** table.
+   - Shared filters (`search`, `verdict`, `attack_type`, `source`, `min_risk`, `hours`) dynamically update KPIs, charts, table, and exports together.
+   - **Full server-side pagination** (`25` / `50` / `100` rows per page, First/Prev/Next/Last navigation) and **unbounded streaming CSV/JSON export** (no 500-row cap).
+2. **Query Scan**
+   - **Live Query Scan** with model selector, decision threshold slider (`0.05`–`0.95`), **live side-by-side 5-model comparison**, obfuscation flags, and **XAI feature contributions**.
+   - **CSV Batch Scan** up to **200,000 rows / 100 MB** using 4 MB slice-streaming client validation, progress bar with cancel button, vectorized `detect_batch()` inference, and chunked SQLite bulk inserts.
+   - **Access Log Monitor** (threaded Apache/Nginx file tailer + pasted log analyzer with duplicate-line deduplication against SQLite).
+   - Batch Scan, Log Import, and Log Monitor automatically use the **global default model and threshold** configured in Model Lab.
+3. **Model Lab**
+   - **Global Runtime Configuration** card to set and persist the default detection model and decision threshold (with one-click `0.50` and Best-F1 buttons).
+   - Full comparison of 5 methods on the exact same unseen held-out test set (`0` train/test overlap after normalization & deduplication): `LogisticRegression`, calibrated `LinearSVC`, `ComplementNB`, `RandomForestClassifier`, and `RegexBaseline`.
+   - Confusion matrix, 5-fold stratified CV (`mean ± std`), ROC & PR curves, **140-case Normalization Ablation Study**, **60-case Curated OOD Stress Benchmark**, Dataset Bias Audit, Threshold Tuning, and downloadable **200-DPI Matplotlib PNG figures**.
+4. **Alert**
+   - **Email (SMTP) Configuration** with **Fernet-encrypted password storage at rest** (uses `SQL_SNIFFER_SECRET_KEY` env var or an auto-generated `0600` key file in `runtime/.secret.key`). Never exposes plaintext or ciphertext passwords via API.
+   - **Email Notifications** rules: enable toggle, recipient multi-select, source filters (`scanner`, `csv-batch`, `log-import`, `log-monitor`), minimum risk slider (`50%`–`100%`), **anti-spam cooldown** (`0`–`86400s` per source + attack tag), and **digest aggregation mode** (`1`–`1440m` summary timer + manual **Send digest now** action).
+   - **Alert Delivery History** audit table showing every `sent`, `failed`, and `suppressed` email with timestamps, source, subject, event count, recipients, and failure/suppression reason.
 
 ---
 
-## 🏗️ Architecture
+## Project Structure
 
-```mermaid
-flowchart LR
-    A["🌐 Web request / attacker"] -->|"POST /api/scan"| API["Flask API"]
-    A -->|access.log| LOG["📜 Apache access log"]
-    LOG -->|"tail -f"| MON["monitor.py"]
-    API --> DET["🧠 Detection<br/>vectorizer + LogisticRegression"]
-    MON --> DET
-    DET --> DB[("🗃️ SQLite events")]
-    DB --> DASH["📊 React dashboard"]
-    API --> DASH
-```
-
-Two detection paths feed one event store and one dashboard:
-1. **Inline** — `POST /api/scan` (used by the dashboard scanner & the demo site).
-2. **Log monitor** — `backend/monitor.py` tails an access log with `tail -f`, exactly as in the thesis deployment.
-
-Details + the thesis 9-stage mapping: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
-
----
-
-## 🤖 Built by a multi-agent swarm (ruflo)
-
-This project was implemented as a coordinated **multi-agent swarm** using
-[**ruflo**](https://github.com/ruvnet/ruflo) — a Researcher, ML Engineer, Backend
-Engineer, Frontend Engineer, Docs Writer, Security Reviewer, and Integrator/QA,
-coordinated by an orchestrator, with the Frontend and Docs tracks built **in
-parallel** against a frozen API contract.
-
-- 📋 The full plan, topology, agent roster & task DAG: [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md)
-- 🛠️ Installing & driving ruflo: [`docs/RUFLO_GUIDE.md`](docs/RUFLO_GUIDE.md)
-- ⚙️ Ready-to-run swarm config: [`ruflo/`](ruflo/)
-
----
-
-## 📁 Project structure
-
-```
+```text
 sql-sniffer/
-├── ml/                     # ML pipeline
-│   ├── preprocess.py       #   loader + feature vectorizer
-│   ├── train_model.py      #   train + evaluate (exp1 & exp2)
-│   └── artifacts/          #   ML_model.pkl, vectorizer.joblib, metrics.json  (committed)
-├── backend/                # Flask app
-│   ├── app.py              #   API + serves the dashboard
-│   ├── detection.py        #   load model, detect(query)
-│   ├── database.py         #   SQLite event store + stats
-│   ├── monitor.py          #   tail -f log monitor (thesis-faithful)
-│   ├── geoip.py            #   IP geolocation
-│   ├── accesslog.py        #   Apache log write + parse
-│   └── simulate_traffic.py #   demo traffic generator
-├── frontend/               # React + Vite + TS dashboard  (dist/ committed)
-├── data/                   # datasets (Modified_* = train, clean_* = eval)
-├── docs/                   # architecture, model, api, dataset, deployment, ruflo plan
-├── ruflo/                  # multi-agent swarm config
-├── config.py               # central configuration (.env driven)
-├── requirements.txt        # pinned Python deps
-├── setup.sh / run.sh       # macOS one-command setup & run
-└── .env.example            # config template (real .env is gitignored)
+├── backend/                   # Unified Python FastAPI backend
+│   ├── server.py              #   Uvicorn runner (SafeH11Protocol + fresh-container dep bootstrap)
+│   ├── main.py                #   FastAPI routes, pagination, streaming export, OpenAPI docs, SPA
+│   ├── crypto.py              #   Fernet authenticated encryption for SMTP secrets at rest
+│   ├── alerts.py              #   SMTP delivery, cooldown throttling, digest mode & audit logs
+│   ├── models.py              #   SQLAlchemy ORM (events, alert_settings, alert_logs, system_settings)
+│   ├── database.py            #   SQLite WAL engine, SQL stats, migrations & streaming exports
+│   ├── schemas.py             #   Pydantic validation schemas
+│   └── log_monitor.py         #   Apache/Nginx log parser & background tailer thread
+├── ml/                        # scikit-learn ML pipeline
+│   ├── normalize.py           #   URL/double-URL decode, inline comment collapse, hex/CHAR decode
+│   ├── baseline_regex.py      #   Non-ML WAF Regex baseline + post-detection rule tagging
+│   ├── preprocess.py          #   pandas loader, dedup, leakage check, sklearn FeatureUnion
+│   ├── metrics.py             #   sklearn.metrics evaluation, curves & threshold sweep
+│   ├── obfuscation_set.py     #   140-case obfuscation benchmark + 60-case OOD stress set
+│   ├── train_model.py         #   Reproducible training, CV, ablation, joblib & PNG figures
+│   ├── detect.py              #   In-process inference, vectorized detect_batch(), XAI & compare
+│   └── artifacts/             #   .joblib models, 6 PNG figures, metrics.json & thesis_tables.md
+├── frontend/                  # React + Vite + TypeScript + Tailwind dashboard (4 tabs)
+├── tests/
+│   ├── test_ml.py             #   Python ML & preprocessing unit tests
+│   └── test_api.py            #   FastAPI, encryption, cooldown/digest, pagination & export tests
+├── data/
+│   └── Modified_SQL_Dataset.csv
+├── docs/                      # API, architecture, model & dataset docs (+ archived docs/thesis/)
+├── .env.example               # HOST, PORT, SQL_SNIFFER_SECRET_KEY placeholders
+├── requirements.txt
+└── package.json               # Builds React frontend & launches Uvicorn on port 3000
 ```
 
 ---
 
-## 📚 Documentation
+## Environment Variables
 
-| Doc | Contents |
-|---|---|
-| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | System design, data flow, thesis-stage mapping, DB schema |
-| [MODEL.md](docs/MODEL.md) | ML pipeline, features, results, comparison vs thesis, retraining |
-| [API.md](docs/API.md) | REST endpoint reference with examples |
-| [DATASET.md](docs/DATASET.md) | Datasets, labels, overlap finding, sources |
-| [DEPLOYMENT_MAC.md](docs/DEPLOYMENT_MAC.md) | Step-by-step macOS deployment |
-| [IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) | Multi-agent (ruflo) plan |
-| [RUFLO_GUIDE.md](docs/RUFLO_GUIDE.md) | Installing & driving the ruflo swarm |
+Copy `.env.example` to `.env` if you want to override defaults:
+
+| Variable | Default | Description |
+|---|---|---|
+| `HOST` | `127.0.0.1` | Bind address for Uvicorn (set `HOST=0.0.0.0` in `.env` to listen on all interfaces / containers) |
+| `PORT` | `3000` | HTTP port |
+| `SQL_SNIFFER_SECRET_KEY` | Auto-generated `runtime/.secret.key` (`0600`) | Secret used to derive the Fernet key encrypting saved SMTP passwords |
 
 ---
 
-## ⚠️ Scope & ethics
+## Quick Start & Commands
 
-SQL-Sniffer **detects** SQL injection — it does not execute SQL or attack anything. It
-only *classifies* query strings. Use it to defend your own applications. The
-bundled attack payloads exist solely to train and demonstrate the detector.
+```bash
+# 1. Install dependencies
+pip install -r requirements.txt
+npm install
 
-## 🙏 Credits
+# 2. (Optional) Retrain all scikit-learn models & regenerate figures/tables
+python3 ml/train_model.py
 
-Based on the thesis by **Alqaiyas Qasim Al Sulaimi**, supervised by Dr. Waseem
-Raja Anwar and Dr. Nabil Sahli, German University of Technology in Oman (2026).
-Datasets: Kaggle *biggest-sql-injection-dataset* and the GitHub *SQL-Injection-Detection* corpus.
+# 3. Build React frontend & run FastAPI server (port 3000)
+npm run dev
+#   Dashboard:   http://localhost:3000
+#   Swagger UI:  http://localhost:3000/docs
+
+# 4. Run all automated Python tests (ML + FastAPI)
+python3 -m unittest discover -s tests -v
+```

@@ -1,14 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  Activity,
   AlertTriangle,
+  Bell,
   Check,
   Cpu,
-  FileSpreadsheet,
   LayoutDashboard,
   Loader2,
   Menu,
-  Radio,
   RotateCcw,
   ScanLine,
   Server,
@@ -17,13 +15,13 @@ import {
 } from 'lucide-react'
 import type { HealthResponse } from '../types'
 
-const NAV_LINKS = [
-  { href: '#scanner', label: 'Query Scan', icon: ScanLine },
-  { href: '#batch', label: 'Batch & Log', icon: FileSpreadsheet },
-  { href: '#overview', label: 'Overview', icon: LayoutDashboard },
-  { href: '#timeline', label: 'Timeline & Types', icon: Activity },
-  { href: '#feed', label: 'Live Feed', icon: Radio },
-  { href: '#model', label: 'Model Lab', icon: Cpu },
+export type AppTab = 'dashboard' | 'scan' | 'model' | 'alert'
+
+export const APP_TABS: Array<{ id: AppTab; label: string; icon: typeof ScanLine }> = [
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'scan', label: 'Query Scan', icon: ScanLine },
+  { id: 'model', label: 'Model Lab', icon: Cpu },
+  { id: 'alert', label: 'Alert', icon: Bell },
 ]
 
 type ResetState = 'idle' | 'resetting' | 'done' | 'error'
@@ -31,18 +29,22 @@ type ResetState = 'idle' | 'resetting' | 'done' | 'error'
 export default function Navbar({
   health,
   healthError,
+  activeTab,
+  onTabChange,
   onReset,
 }: {
   health: HealthResponse | null
   healthError: string | null
+  activeTab: AppTab
+  onTabChange: (tab: AppTab) => void
   onReset: () => Promise<{ cleared: number }>
 }) {
   const online = !!health && health.status === 'ok' && !healthError
   const [resetState, setResetState] = useState<ResetState>('idle')
   const [clearedCount, setClearedCount] = useState<number>(0)
   const [menuOpen, setMenuOpen] = useState(false)
-  const [activeHref, setActiveHref] = useState('#scanner')
   const timerRef = useRef<number | null>(null)
+  const activeLabel = APP_TABS.find((t) => t.id === activeTab)?.label ?? 'Dashboard'
 
   useEffect(() => {
     return () => {
@@ -50,27 +52,10 @@ export default function Navbar({
     }
   }, [])
 
-  useEffect(() => {
-    const ids = NAV_LINKS.map((l) => l.href.slice(1))
-    const els = ids
-      .map((id) => document.getElementById(id))
-      .filter((el): el is HTMLElement => el !== null)
-    if (els.length === 0) return
-
-    const obs = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((e) => e.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)
-        if (visible[0]?.target.id) {
-          setActiveHref(`#${visible[0].target.id}`)
-        }
-      },
-      { rootMargin: '-80px 0px -60% 0px', threshold: 0.05 },
-    )
-    els.forEach((el) => obs.observe(el))
-    return () => obs.disconnect()
-  }, [])
+  const selectTab = (tab: AppTab) => {
+    onTabChange(tab)
+    setMenuOpen(false)
+  }
 
   const handleReset = async () => {
     if (resetState !== 'idle') return
@@ -126,18 +111,18 @@ export default function Navbar({
             {menuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           </button>
 
-          <a
-            href="#top"
-            onClick={() => setActiveHref('#scanner')}
+          <button
+            type="button"
+            onClick={() => selectTab('dashboard')}
             className="inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap text-[15px] font-bold tracking-[-0.025em] text-[#f1f5f9]"
           >
-            <span className="grid h-[30px] w-[30px] place-items-center rounded-lg bg-gradient-to-br from-[#3b82f6] to-[#1d4ed8] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]">
-              <Shield className="h-4 w-4" strokeWidth={2.4} />
+            <span className="grid h-[30px] w-[30px] place-items-center rounded-md bg-[#3b82f6] text-white">
+              <Shield className="h-4 w-4" strokeWidth={2.2} />
             </span>
             <span>
               SQL<span className="font-semibold text-[#93c5fd]">-Sniffer</span>
             </span>
-          </a>
+          </button>
 
           <span
             className="hidden h-5 w-px shrink-0 bg-[rgba(148,163,184,0.24)] sm:block"
@@ -147,7 +132,7 @@ export default function Navbar({
           <div className="hidden items-center gap-1.5 truncate text-[13px] text-[#8b95a7] sm:flex">
             <span>Workspace</span>
             <span aria-hidden="true">/</span>
-            <strong className="font-semibold text-[#f1f5f9]">Dashboard</strong>
+            <strong className="font-semibold text-[#f1f5f9]">{activeLabel}</strong>
           </div>
         </div>
 
@@ -205,31 +190,30 @@ export default function Navbar({
           <p className="px-2.5 pb-2 pt-1 text-[11px] font-semibold tracking-[0.04em] text-[#647084]">
             Workspace
           </p>
-          <nav className="flex flex-col gap-0.5" aria-label="Workspace sections">
-            {NAV_LINKS.map(({ href, label, icon: Icon }) => {
-              const active = activeHref === href
+          <nav className="flex flex-col gap-0.5" role="tablist" aria-label="Workspace tabs">
+            {APP_TABS.map(({ id, label, icon: Icon }) => {
+              const active = activeTab === id
               return (
-                <a
-                  key={href}
-                  href={href}
-                  onClick={() => {
-                    setActiveHref(href)
-                    setMenuOpen(false)
-                  }}
-                  className={`flex min-h-[38px] items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 text-[13.5px] transition ${
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => selectTab(id)}
+                  className={`flex min-h-[38px] w-full items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 text-left text-[13.5px] transition ${
                     active
-                      ? 'bg-[rgba(59,130,246,0.14)] font-semibold text-[#93c5fd]'
-                      : 'font-medium text-[#8b95a7] hover:bg-slate-400/10 hover:text-[#f1f5f9]'
+                      ? 'font-semibold text-[#f1f5f9]'
+                      : 'font-medium text-[#8b95a7] hover:text-[#cbd5e1]'
                   }`}
                 >
                   <Icon
                     className={`h-4 w-4 shrink-0 ${
-                      active ? 'text-[#3b82f6]' : ''
+                      active ? 'text-[#60a5fa]' : 'text-[#647084]'
                     }`}
-                    strokeWidth={1.85}
+                    strokeWidth={active ? 2.1 : 1.8}
                   />
                   <span>{label}</span>
-                </a>
+                </button>
               )
             })}
           </nav>
@@ -240,7 +224,7 @@ export default function Navbar({
           className="flex shrink-0 items-center gap-2.5 rounded-lg border border-[rgba(148,163,184,0.13)] bg-[#12161f] px-3 py-2.5 text-[#8b95a7]"
           title={
             online
-              ? `Backend online · v${health?.version}`
+              ? `Backend online - v${health?.version}`
               : 'Backend unreachable'
           }
         >
@@ -258,7 +242,7 @@ export default function Navbar({
                 }`}
               />
               <span>
-                {online ? 'Backend online' : 'Backend offline'} ·{' '}
+                {online ? 'Backend online' : 'Backend offline'} -{' '}
                 {health?.model_loaded ? 'Model ready' : '—'}
               </span>
             </span>

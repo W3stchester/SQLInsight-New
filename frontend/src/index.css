@@ -78,3 +78,101 @@ html {
 section[id] {
   scroll-margin-top: 76px;
 }
+
+/* Borderless custom range slider matching enterprise dark console */
+input[type='range'].range-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border: 0;
+  border-radius: 9999px;
+  background: linear-gradient(
+    to right,
+    #3b82f6 0%,
+    #3b82f6 var(--range-pct, 0%),
+    #243044 var(--range-pct, 0%),
+    #243044 100%
+  );
+  outline: none;
+}
+
+input[type='range'].range-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+}
+
+input[type='range'].range-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -4px;
+  border: 0;
+  border-radius: 9999px;
+  background: #3b82f6;
+  box-shadow: none;
+  cursor: pointer;
+  transition: transform 120ms var(--ease-out), background-color 120ms var(--ease-out);
+}
+
+input[type='range'].range-slider:hover:not(:disabled)::-webkit-slider-thumb {
+  background: #60a5fa;
+  transform: scale(1.08);
+}
+
+input[type='range'].range-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.35);
+}
+
+input[type='range'].range-slider::-moz-range-track {
+  height: 6px;
+  border: 0;
+  border-radius: 9999px;
+  background: #243044;
+}
+
+input[type='range'].range-slider::-moz-range-progress {
+  height: 6px;
+  border: 0;
+  border-radius: 9999px;
+  background: #3b82f6;
+}
+
+input[type='range'].range-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 9999px;
+  background: #3b82f6;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+input[type='range'].range-slider:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+  background: linear-gradient(
+    to right,
+    #647084 0%,
+    #647084 var(--range-pct, 0%),
+    #243044 var(--range-pct, 0%),
+    #243044 100%
+  );
+}
+
+input[type='range'].range-slider:disabled::-webkit-slider-thumb {
+  background: #647084;
+  cursor: not-allowed;
+}
+
+input[type='range'].range-slider:disabled::-moz-range-progress {
+  background: #647084;
+}
+
+input[type='range'].range-slider:disabled::-moz-range-thumb {
+  background: #647084;
+  cursor: not-allowed;
+}
+

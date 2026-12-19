@@ -1,4 +1,4 @@
-// Shared API types for SQL-Sniffer. Shapes mirror the Express + Python ML backend.
+// Shared API types for SQL-Sniffer. Shapes mirror the FastAPI + scikit-learn backend.
 
 export interface HealthResponse {
   status: string
@@ -17,6 +17,17 @@ export interface FeatureContribution {
   contribution: number
 }
 
+export interface ModelComparisonVerdict {
+  id: string
+  name: string
+  prediction: 0 | 1
+  verdict: 'Suspicious' | 'Normal' | string
+  confidence: number
+  attack_type: string | null
+  latency_ms: number
+  matched_rules?: string[] | null
+}
+
 export interface ScanEvent {
   id: number
   query: string
@@ -29,6 +40,9 @@ export interface ScanEvent {
   attack_type_method?: string | null
   explanation?: FeatureContribution[]
   latency_ms?: number
+  model_id?: string
+  threshold?: number
+  comparison?: ModelComparisonVerdict[]
   ts: string
   method: string | null
   path: string | null
@@ -38,9 +52,12 @@ export interface ScanEvent {
 }
 
 export interface EventFilterParams {
+  page?: number
+  page_size?: number
   limit?: number
   verdict?: 'Suspicious' | 'Normal' | 'all'
   attack_type?: string
+  source?: string
   min_risk?: number
   q?: string
   hours?: number
@@ -48,6 +65,12 @@ export interface EventFilterParams {
 
 export interface EventsResponse {
   events: ScanEvent[]
+  total?: number
+  page?: number
+  page_size?: number
+  total_pages?: number
+  limit?: number
+  truncated?: boolean
 }
 
 export interface BatchScanResponse {
@@ -57,6 +80,9 @@ export interface BatchScanResponse {
   attack_rate: number
   avg_latency_ms: number
   elapsed_ms: number
+  model_id?: string
+  threshold?: number
+  truncated?: boolean
   results: ScanEvent[]
 }
 
@@ -149,25 +175,39 @@ export interface AblationVariant {
   }
 }
 
+export interface OodModelRow {
+  id: string
+  name: string
+  accuracy: number
+  precision: number
+  recall: number
+  f1: number
+  fpr: number
+  confusion_matrix: ConfusionMatrix
+}
+
 export interface ModelResponse {
   generated_at?: string
   python_version?: string
+  sklearn_version?: string
   engine_note?: string
   attack_type_note?: string
   model: string
   model_params?: {
     solver?: string
-    epochs?: number
-    l2?: number
+    C?: number
+    max_iter?: number
     class_weight?: string
     default_threshold?: number
     recommended_threshold_fpr_lt_1pct?: number
+    high_recall_threshold_fpr_lt_1pct?: number
   }
   features: {
     n_features: number
     active_weights?: number
     structural_features?: number
     vectorizer?: string
+    vectorizer_size_kb?: number
     model_size_kb?: number
   }
   dataset?: {
@@ -181,6 +221,11 @@ export interface ModelResponse {
     train_size: number
     test_size: number
     leakage_overlap: number
+    bias_audit?: {
+      benign_with_select: number
+      benign_with_union_select: number
+      benign_with_wp_prefix: number
+    }
   }
   headline: {
     accuracy: number
@@ -210,11 +255,18 @@ export interface ModelResponse {
   cross_validation?: Record<string, CvModelSummary>
   threshold_tuning?: ThresholdRow[]
   recommended_threshold?: ThresholdRow
+  high_recall_threshold?: ThresholdRow
   ablation?: {
     raw: AblationVariant
     normalized: AblationVariant
     obfuscation_samples: number
   }
+  ood_benchmark?: {
+    samples: number
+    note: string
+    models: OodModelRow[]
+  }
+  figures?: string[]
 }
 
 export interface TimeseriesBucket {
@@ -240,4 +292,51 @@ export interface StatsResponse {
   timeseries: TimeseriesBucket[]
   by_type: ByType[]
   model?: ModelResponse['headline']
+}
+
+export interface AlertSettings {
+  notify_enabled: boolean
+  active_recipients: string[]
+  enabled_sources: string[]
+  min_risk: number
+  cooldown_seconds: number
+  digest_enabled: boolean
+  digest_interval_minutes: number
+  pending_digest_count: number
+  smtp_enabled: boolean
+  smtp_configured: boolean
+  smtp_host: string
+  smtp_port: number
+  smtp_encryption: 'STARTTLS' | 'SSL/TLS' | 'None' | string
+  smtp_username: string
+  password_set: boolean
+  password_encrypted: boolean
+  password_decrypt_error?: boolean
+  sender_email: string
+  recipients: string[]
+  available_sources: string[]
+}
+
+export interface AlertLogItem {
+  id: number
+  ts: string
+  kind: 'detection' | 'batch_summary' | 'digest' | 'test' | string
+  source: string | null
+  recipients: string[]
+  subject: string
+  risk_pct: number | null
+  event_count: number
+  status: 'sent' | 'failed' | 'suppressed' | string
+  error: string | null
+}
+
+export interface AlertHistoryResponse {
+  items: AlertLogItem[]
+  total: number
+}
+
+export interface DetectionSettings {
+  default_model_id: string
+  default_threshold: number
+  available_models: Array<{ id: string; name: string }>
 }

@@ -1,6 +1,7 @@
 # ---- Secrets (NEVER commit) ----
 .env
 *.local
+runtime/.secret.key
 
 # ---- Python ----
 __pycache__/
@@ -25,12 +26,20 @@ docs/thesis/build/pages/
 # ---- Runtime state (regenerated at run time) ----
 runtime/*.db
 runtime/*.db-journal
+runtime/*.db-wal
+runtime/*.db-shm
 logs/*.log
+logs/*.log.*
+
+# ---- Unused chat attachments ----
+public/assets/aistudio/
 
 # ---- Editor / harness ----
 .claude/
 .idea/
 .vscode/
+.aistudio/
+.playwright-cli/
 
 # ---- OS ----
 .DS_Store
