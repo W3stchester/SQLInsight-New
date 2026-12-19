@@ -154,13 +154,17 @@ def _load_dotenv() -> None:
 
 
 def main() -> None:
+    import argparse
+
     _load_dotenv()
-    host = os.environ.get("HOST", "127.0.0.1")
-    port = int(os.environ.get("PORT", "3000"))
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "3000")))
+    args, _ = parser.parse_known_args()
     config = uvicorn.Config(
         "backend.main:app",
-        host=host,
-        port=port,
+        host=args.host,
+        port=args.port,
         http=SafeH11Protocol,
         proxy_headers=True,
         forwarded_allow_ips="*",

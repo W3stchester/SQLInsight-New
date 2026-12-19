@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "npm run build && python3 -m backend.server",
+    "dev": "vite build --config frontend/vite.config.ts && python3 -m backend.server",
     "build": "tsc -p frontend/tsconfig.app.json --noEmit && vite build --config frontend/vite.config.ts",
     "start": "python3 -m backend.server",
     "lint": "tsc -p frontend/tsconfig.app.json --noEmit"
