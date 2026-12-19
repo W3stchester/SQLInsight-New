@@ -12,6 +12,8 @@ A full-stack security monitoring platform powered by a **100% Python backend** (
 ![Database](https://img.shields.io/badge/Storage-SQLite_(WAL)-003B57?style=flat-square)
 ![Tests](https://img.shields.io/badge/Tests-29_Passing-22C55E?style=flat-square)
 
+**Language:** **English** · [فارسی](README.fa.md)
+
 [Features](#-features--dashboard-tabs) · [Architecture](#-architecture) · [Model Benchmarks](#-model-benchmarks) · [Quick Start](#-quick-start) · [Configuration](#-configuration--security) · [Project Structure](#-project-structure) · [Documentation](#-documentation)
 
 </div>
