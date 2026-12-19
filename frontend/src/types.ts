@@ -6,6 +6,7 @@ export interface HealthResponse {
   model_loaded: boolean
   storage?: string
   monitor_running?: boolean
+  auth_required?: boolean
 }
 
 export interface FeatureContribution {
@@ -54,7 +55,6 @@ export interface ScanEvent {
 export interface EventFilterParams {
   page?: number
   page_size?: number
-  limit?: number
   verdict?: 'Suspicious' | 'Normal' | 'all'
   attack_type?: string
   source?: string
@@ -69,7 +69,6 @@ export interface EventsResponse {
   page?: number
   page_size?: number
   total_pages?: number
-  limit?: number
   truncated?: boolean
 }
 
@@ -333,6 +332,18 @@ export interface AlertLogItem {
 export interface AlertHistoryResponse {
   items: AlertLogItem[]
   total: number
+  page?: number
+  page_size?: number
+  total_pages?: number
+}
+
+export interface ClearAllResponse {
+  status: string
+  cleared_events: number
+  cleared_alert_logs: number
+  smtp_reset: boolean
+  detection_settings_reset: boolean
+  monitor_stopped: boolean
 }
 
 export interface DetectionSettings {

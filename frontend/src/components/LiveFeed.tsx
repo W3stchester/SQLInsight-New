@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Clock, Download, Inbox, Info, Loader2, Search, ShieldAlert, ShieldCheck, X } from 'lucide-react'
-import { buildExportUrl } from '../lib/api'
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Clock, Download, Inbox, Info, Loader2, RotateCcw, Search, ShieldAlert, ShieldCheck, X } from 'lucide-react'
+import { downloadEventsExport } from '../lib/api'
 import type { EventFilterParams, ScanEvent } from '../types'
 import { absoluteTime, clamp, relativeTime, truncate } from '../lib/format'
 import { ExplanationList, PayloadBoxes } from './Scanner'
-import { Card, EmptyState, SectionHeader, Skeleton, VerdictBadge } from './ui'
+import { Card, ConfirmModal, EmptyState, SectionHeader, Skeleton, VerdictBadge } from './ui'
 
 const ATTACK_TYPES = [
   'Tautology / Auth Bypass', 'Union-based', 'Stacked Queries', 'Time-based Blind',
@@ -21,7 +21,7 @@ const SOURCES = [
 const SELECT_CLS = 'h-8 rounded-md border border-[rgba(148,163,184,0.16)] bg-[#0c1017] px-2 text-[12px] text-[#cbd5e1] outline-none'
 
 export default function LiveFeed({
-  events, totalCount = null, page = 1, pageSize = 25, totalPages = 1, ready, loading = false, error, filter, onFilterChange,
+  events, totalCount = null, page = 1, pageSize = 25, totalPages = 1, ready, loading = false, error, filter, onFilterChange, onResetEvents,
 }: {
   events: ScanEvent[] | null
   totalCount?: number | null
@@ -33,9 +33,40 @@ export default function LiveFeed({
   error: string | null
   filter: EventFilterParams
   onFilterChange: (next: EventFilterParams) => void
+  onResetEvents: () => Promise<{ cleared: number }>
 }) {
   const [selected, setSelected] = useState<ScanEvent | null>(null)
+  const [resetOpen, setResetOpen] = useState(false)
+  const [resetBusy, setResetBusy] = useState(false)
+  const [resetErr, setResetErr] = useState<string | null>(null)
+  const [exportErr, setExportErr] = useState<string | null>(null)
+  const [exporting, setExporting] = useState<'csv' | 'json' | null>(null)
   const list = events ?? []
+
+  async function handleConfirmReset() {
+    setResetBusy(true)
+    setResetErr(null)
+    try {
+      await onResetEvents()
+      setResetOpen(false)
+    } catch (err) {
+      setResetErr((err as Error).message || 'Failed to reset events')
+    } finally {
+      setResetBusy(false)
+    }
+  }
+
+  async function handleExport(fmt: 'csv' | 'json') {
+    setExporting(fmt)
+    setExportErr(null)
+    try {
+      await downloadEventsExport(fmt, filter)
+    } catch (err) {
+      setExportErr((err as Error).message || `Failed to export ${fmt.toUpperCase()}`)
+    } finally {
+      setExporting(null)
+    }
+  }
   const hasActiveFilter = Boolean(
     (filter.q && filter.q.trim()) ||
     (filter.verdict && filter.verdict !== 'all') ||
@@ -68,18 +99,39 @@ export default function LiveFeed({
                 </button>
               )}
               {(['csv', 'json'] as const).map((fmt) => (
-                <a
+                <button
                   key={fmt}
-                  href={buildExportUrl(fmt, filter)}
-                  download={`sql-sniffer-events.${fmt}`}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[rgba(148,163,184,0.2)] bg-[#0c1017] px-2.5 text-[11.5px] font-medium uppercase text-[#cbd5e1] transition hover:text-[#f1f5f9]"
+                  type="button"
+                  disabled={exporting !== null}
+                  onClick={() => void handleExport(fmt)}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[rgba(148,163,184,0.2)] bg-[#0c1017] px-2.5 text-[11.5px] font-medium uppercase text-[#cbd5e1] transition hover:text-[#f1f5f9] disabled:opacity-45"
                 >
-                  <Download className="h-3.5 w-3.5" />{fmt}
-                </a>
+                  {exporting === fmt ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                  {fmt}
+                </button>
               ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setResetErr(null)
+                  setResetOpen(true)
+                }}
+                disabled={resetBusy || total === 0}
+                title="Clear all detection events only (keeps SMTP and model settings)"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[rgba(244,63,94,0.28)] bg-rose-500/10 px-2.5 text-[11.5px] font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Reset</span>
+              </button>
             </div>
           }
         />
+
+        {exportErr && (
+          <div role="alert" className="mb-3 rounded-md border border-[rgba(244,63,94,0.3)] bg-rose-500/10 px-3 py-2 text-[12px] text-rose-300">
+            {exportErr}
+          </div>
+        )}
 
         {/* Filter bar */}
         <div className="mb-3.5 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-6">
@@ -241,6 +293,23 @@ export default function LiveFeed({
       </Card>
 
       {selected && <EventDetailModal event={selected} onClose={() => setSelected(null)} />}
+      <ConfirmModal
+        open={resetOpen}
+        title="Reset all detection events?"
+        description="This permanently clears all recorded detection events from SQLite."
+        items={[
+          `All ${total.toLocaleString()} detection event${total === 1 ? '' : 's'} and dashboard counters/charts`,
+          'Your SMTP settings, alert rules, delivery logs, and global model settings will NOT be touched',
+        ]}
+        confirmLabel="Reset events"
+        busy={resetBusy}
+        error={resetErr}
+        onConfirm={() => void handleConfirmReset()}
+        onCancel={() => {
+          setResetOpen(false)
+          setResetErr(null)
+        }}
+      />
     </section>
   )
 }

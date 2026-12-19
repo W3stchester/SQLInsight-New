@@ -45,15 +45,6 @@ def parse_access_log_line(line: str) -> dict[str, str] | None:
     }
 
 
-def append_access_log_line(log_line: str) -> None:
-    try:
-        LOGS_DIR.mkdir(parents=True, exist_ok=True)
-        with DEFAULT_LOG_PATH.open("a", encoding="utf-8") as fh:
-            fh.write(f"{log_line}\n")
-    except OSError:
-        pass
-
-
 class LogMonitor:
     """Background thread that tails a single access log file for SQLi payloads."""
 

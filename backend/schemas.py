@@ -17,11 +17,6 @@ class ScanRequest(BaseModel):
     compare: bool = False
 
 
-class CompareRequest(BaseModel):
-    query: str
-    threshold: Optional[float] = Field(default=None, ge=0.05, le=0.95)
-
-
 class BatchScanRequest(BaseModel):
     csv: str
     model_id: Optional[str] = None

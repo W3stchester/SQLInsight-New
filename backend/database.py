@@ -161,14 +161,17 @@ def record_alert_log(
 def list_alert_logs(
     db: Session,
     *,
-    limit: int = 50,
+    limit: int = 10,
+    offset: int = 0,
     status: str | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     q = db.query(AlertLog)
     if status in ("sent", "failed", "suppressed"):
         q = q.filter(AlertLog.status == status)
     total = int(q.count())
-    rows = q.order_by(AlertLog.id.desc()).limit(max(1, min(200, int(limit)))).all()
+    safe_limit = max(1, min(200, int(limit)))
+    safe_offset = max(0, int(offset))
+    rows = q.order_by(AlertLog.id.desc()).offset(safe_offset).limit(safe_limit).all()
     return [r.to_dict() for r in rows], total
 
 
@@ -177,6 +180,25 @@ def clear_alert_logs(db: Session) -> int:
     db.query(AlertLog).delete()
     db.commit()
     return count
+
+
+def clear_all_data(db: Session) -> dict[str, Any]:
+    """Delete all events, alert logs, SMTP/notification settings, and global detection settings."""
+    cleared_events = int(db.query(func.count(Event.id)).scalar() or 0)
+    cleared_logs = int(db.query(func.count(AlertLog.id)).scalar() or 0)
+    cleared_alerts = int(db.query(func.count(AlertSettings.id)).scalar() or 0)
+    cleared_system = int(db.query(func.count(SystemSettings.id)).scalar() or 0)
+    db.query(Event).delete()
+    db.query(AlertLog).delete()
+    db.query(AlertSettings).delete()
+    db.query(SystemSettings).delete()
+    db.commit()
+    return {
+        "cleared_events": cleared_events,
+        "cleared_alert_logs": cleared_logs,
+        "smtp_reset": cleared_alerts > 0,
+        "detection_settings_reset": cleared_system > 0,
+    }
 
 
 # ---- Events ----

@@ -16,21 +16,22 @@ from sqlalchemy.orm import Session
 
 from backend.alerts import (
     flush_digest, get_alert_settings, notify_batch_summary, notify_detection,
-    send_test_email, update_notification_settings, update_smtp_settings,
+    reset_alert_runtime_state, send_test_email, update_notification_settings, update_smtp_settings,
 )
+from backend.auth import extract_request_token, is_auth_required, require_admin, verify_admin_token
 from backend.database import (
-    clear_alert_logs, clear_events, count_events, existing_log_lines, get_db,
+    clear_alert_logs, clear_all_data, clear_events, count_events, existing_log_lines, get_db,
     get_detection_settings, get_stats, init_db, insert_event, insert_events_bulk,
     list_alert_logs, recent_events, stream_events_csv, stream_events_json,
     update_detection_settings,
 )
-from backend.log_monitor import append_access_log_line, format_access_log_line, monitor, parse_access_log_line
+from backend.log_monitor import format_access_log_line, monitor, parse_access_log_line
 from backend.schemas import (
     AlertNotificationsUpdateRequest, AlertSmtpUpdateRequest, AlertTestRequest,
-    BatchScanRequest, CompareRequest, DetectionSettingsUpdateRequest,
+    BatchScanRequest, DetectionSettingsUpdateRequest,
     MonitorAnalyzeRequest, MonitorStartRequest, ScanRequest,
 )
-from ml.detect import VECTORIZER_PATH, _load_bundle, compare_models, detect, detect_batch
+from ml.detect import VECTORIZER_PATH, _load_bundle, detect, detect_batch
 
 VERSION = "1.1.0"
 DEFAULT_UA = "SQL-Sniffer-Client"
@@ -41,13 +42,7 @@ MAX_BATCH_PREVIEW = 20
 MAX_PAGE_SIZE = 100
 ROOT_DIR = Path(__file__).resolve().parents[1]
 METRICS_PATH = ROOT_DIR / "ml" / "artifacts" / "metrics.json"
-FIGURES_DIR = ROOT_DIR / "ml" / "artifacts" / "figures"
 FRONTEND_DIST = ROOT_DIR / "frontend" / "dist"
-
-ALLOWED_FIGURES = frozenset({
-    "roc_curve.png", "pr_curve.png", "threshold_tuning.png",
-    "model_comparison.png", "ablation_study.png", "confusion_matrix_lr.png",
-})
 
 app = FastAPI(
     title="SQL-Sniffer API",
@@ -123,7 +118,20 @@ def health() -> dict[str, Any]:
         "model_loaded": VECTORIZER_PATH.exists(),
         "storage": "sqlite+sqlalchemy",
         "monitor_running": monitor.running,
+        "auth_required": is_auth_required(),
     }
+
+
+@app.get("/api/auth/status")
+def auth_status(request: Request) -> dict[str, Any]:
+    required = is_auth_required()
+    authenticated = True if not required else verify_admin_token(extract_request_token(request))
+    return {"auth_required": required, "authenticated": authenticated}
+
+
+@app.post("/api/auth/verify", dependencies=[Depends(require_admin)])
+def auth_verify() -> dict[str, Any]:
+    return {"status": "ok", "authenticated": True}
 
 
 @app.get("/api/model")
@@ -139,7 +147,7 @@ def api_get_detection_settings(db: Session = Depends(get_db)) -> dict[str, Any]:
     return get_detection_settings(db)
 
 
-@app.put("/api/settings/detection")
+@app.put("/api/settings/detection", dependencies=[Depends(require_admin)])
 def api_update_detection_settings(
     body: DetectionSettingsUpdateRequest,
     db: Session = Depends(get_db),
@@ -150,17 +158,9 @@ def api_update_detection_settings(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.get("/api/figures/{name}")
-def get_figure(name: str) -> FileResponse:
-    target = FIGURES_DIR / name
-    if name not in ALLOWED_FIGURES or not target.exists():
-        raise HTTPException(status_code=404, detail="figure not found")
-    return FileResponse(target, media_type="image/png")
-
-
 # ---- Detection Endpoints ----
 
-@app.post("/api/scan")
+@app.post("/api/scan", dependencies=[Depends(require_admin)])
 def scan_query(body: ScanRequest, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
     query = body.query.strip()
     if not query:
@@ -180,8 +180,6 @@ def scan_query(body: ScanRequest, request: Request, db: Session = Depends(get_db
         **result, "method": method, "path": req_path, "user_agent": ua,
         "source": body.source or "scanner", "log_line": log_line,
     })
-    if not monitor.running:
-        append_access_log_line(log_line)
     notify_detection(saved)
 
     out = {**saved, "model_id": result["model_id"], "threshold": result["threshold"]}
@@ -190,17 +188,7 @@ def scan_query(body: ScanRequest, request: Request, db: Session = Depends(get_db
     return out
 
 
-@app.post("/api/scan/compare")
-def scan_compare(body: CompareRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
-    query = body.query.strip()
-    if not query:
-        raise HTTPException(status_code=400, detail="missing 'query'")
-    cfg = get_detection_settings(db)
-    threshold = body.threshold if body.threshold is not None else cfg["default_threshold"]
-    return compare_models(query, threshold=threshold)
-
-
-@app.post("/api/scan/batch")
+@app.post("/api/scan/batch", dependencies=[Depends(require_admin)])
 def scan_batch(body: BatchScanRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
     queries = _parse_csv_queries(body.csv)
     cfg = get_detection_settings(db)
@@ -260,17 +248,17 @@ def monitor_status() -> dict[str, Any]:
     return monitor.status()
 
 
-@app.post("/api/monitor/start")
+@app.post("/api/monitor/start", dependencies=[Depends(require_admin)])
 def monitor_start(body: MonitorStartRequest = MonitorStartRequest()) -> dict[str, Any]:
     return monitor.start(body.log_path)
 
 
-@app.post("/api/monitor/stop")
+@app.post("/api/monitor/stop", dependencies=[Depends(require_admin)])
 def monitor_stop() -> dict[str, Any]:
     return monitor.stop()
 
 
-@app.post("/api/monitor/analyze")
+@app.post("/api/monitor/analyze", dependencies=[Depends(require_admin)])
 def monitor_analyze(body: MonitorAnalyzeRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
     raw_lines = [line.strip() for line in body.lines.splitlines() if line.strip()][:100]
     if not raw_lines:
@@ -311,58 +299,82 @@ def monitor_analyze(body: MonitorAnalyzeRequest, db: Session = Depends(get_db)) 
 
 # ---- Email Alerts, History, Digest & SMTP Endpoints ----
 
-@app.get("/api/alerts/settings")
+@app.get("/api/alerts/settings", dependencies=[Depends(require_admin)])
 def alerts_get_settings(db: Session = Depends(get_db)) -> dict[str, Any]:
     return get_alert_settings(db)
 
 
-@app.put("/api/alerts/smtp")
+@app.put("/api/alerts/smtp", dependencies=[Depends(require_admin)])
 def alerts_save_smtp(body: AlertSmtpUpdateRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
     return update_smtp_settings(db, body)
 
 
-@app.put("/api/alerts/notifications")
+@app.put("/api/alerts/notifications", dependencies=[Depends(require_admin)])
 def alerts_save_notifications(body: AlertNotificationsUpdateRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
     return update_notification_settings(db, body)
 
 
-@app.post("/api/alerts/test")
+@app.post("/api/alerts/test", dependencies=[Depends(require_admin)])
 def alerts_send_test(body: AlertTestRequest = AlertTestRequest(), db: Session = Depends(get_db)) -> dict[str, Any]:
     return send_test_email(db, body.recipient)
 
 
-@app.get("/api/alerts/history")
+@app.get("/api/alerts/history", dependencies=[Depends(require_admin)])
 def alerts_history(
-    limit: int = Query(default=50, ge=1, le=200),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=MAX_PAGE_SIZE),
     status: str | None = None,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    items, total = list_alert_logs(db, limit=limit, status=status)
-    return {"items": items, "total": total}
+    _, total = list_alert_logs(db, limit=1, offset=0, status=status)
+    total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
+    safe_page = min(page, total_pages)
+    offset = (safe_page - 1) * page_size
+    items, _ = list_alert_logs(db, limit=page_size, offset=offset, status=status)
+    return {
+        "items": items,
+        "total": total,
+        "page": safe_page,
+        "page_size": page_size,
+        "total_pages": total_pages,
+    }
 
 
-@app.delete("/api/alerts/history")
+@app.delete("/api/alerts/history", dependencies=[Depends(require_admin)])
 def alerts_clear_history(db: Session = Depends(get_db)) -> dict[str, Any]:
     return {"status": "ok", "cleared": clear_alert_logs(db)}
 
 
-@app.post("/api/alerts/digest/flush")
+@app.post("/api/alerts/digest/flush", dependencies=[Depends(require_admin)])
 def alerts_flush_digest() -> dict[str, Any]:
     return flush_digest()
 
 
 # ---- Events, Pagination, Stats & Streaming Export ----
 
-@app.post("/api/reset")
+@app.post("/api/reset", dependencies=[Depends(require_admin)])
 def reset_events(db: Session = Depends(get_db)) -> dict[str, Any]:
     return {"status": "ok", "cleared": clear_events(db)}
+
+
+@app.post("/api/system/clear-all", dependencies=[Depends(require_admin)])
+def system_clear_all(db: Session = Depends(get_db)) -> dict[str, Any]:
+    monitor_was_running = monitor.running
+    if monitor_was_running:
+        monitor.stop()
+    reset_alert_runtime_state()
+    cleared = clear_all_data(db)
+    return {
+        "status": "ok",
+        **cleared,
+        "monitor_stopped": monitor_was_running,
+    }
 
 
 @app.get("/api/events")
 def list_events(
     page: int = Query(default=1, ge=1),
-    page_size: int | None = Query(default=None, ge=1, le=MAX_PAGE_SIZE),
-    limit: int = Query(default=25, ge=1),
+    page_size: int = Query(default=25, ge=1, le=MAX_PAGE_SIZE),
     verdict: str | None = None,
     attack_type: str | None = None,
     source: str | None = None,
@@ -371,28 +383,26 @@ def list_events(
     hours: float | None = None,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    effective_size = min(page_size if page_size is not None else limit, MAX_PAGE_SIZE)
     filter_kwargs = dict(
         verdict=verdict, attack_type=attack_type, source=source,
         min_risk=min_risk, q=q, hours=hours,
     )
     total = count_events(db, **filter_kwargs)
-    total_pages = max(1, math.ceil(total / effective_size)) if total > 0 else 1
+    total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
     safe_page = min(page, total_pages)
-    offset = (safe_page - 1) * effective_size
-    events = recent_events(db, limit=effective_size, offset=offset, **filter_kwargs)
+    offset = (safe_page - 1) * page_size
+    events = recent_events(db, limit=page_size, offset=offset, **filter_kwargs)
     return {
         "events": events,
         "total": total,
         "page": safe_page,
-        "page_size": effective_size,
+        "page_size": page_size,
         "total_pages": total_pages,
-        "limit": effective_size,
         "truncated": total > len(events),
     }
 
 
-@app.get("/api/events/export")
+@app.get("/api/events/export", dependencies=[Depends(require_admin)])
 def export_events(
     format: str = Query(default="json"),
     verdict: str | None = None,

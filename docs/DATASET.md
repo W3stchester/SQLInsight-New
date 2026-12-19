@@ -14,7 +14,7 @@ Inspecting the benign class (`Label = 0`) reveals WordPress-style legitimate SQL
 - Benign rows containing `UNION SELECT`: **`215`**
 - Benign rows containing `wp_`: **`389`**
 
-Because of this, some bare SQL phrases (without quote/comment/tautology markers) can receive lower risk scores from lexical n-gram models. This limitation is transparently surfaced in `metrics.json`, `thesis_tables.md`, and the Model Lab UI.
+Because of this, some bare SQL phrases (without quote/comment/tautology markers) can receive lower risk scores from lexical n-gram models. This limitation is transparently surfaced in `metrics.json` and the Model Lab UI.
 
 ## Supplementary Benchmarks (`ml/obfuscation_set.py`)
 

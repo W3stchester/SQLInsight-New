@@ -6,14 +6,16 @@ import {
   Cpu,
   LayoutDashboard,
   Loader2,
+  Lock,
   Menu,
-  RotateCcw,
   ScanLine,
   Server,
   Shield,
+  Trash2,
   X,
 } from 'lucide-react'
-import type { HealthResponse } from '../types'
+import type { ClearAllResponse, HealthResponse } from '../types'
+import { ConfirmModal } from './ui'
 
 export type AppTab = 'dashboard' | 'scan' | 'model' | 'alert'
 
@@ -24,24 +26,31 @@ export const APP_TABS: Array<{ id: AppTab; label: string; icon: typeof ScanLine 
   { id: 'alert', label: 'Alert', icon: Bell },
 ]
 
-type ResetState = 'idle' | 'resetting' | 'done' | 'error'
+type ClearState = 'idle' | 'clearing' | 'done' | 'error'
 
 export default function Navbar({
   health,
   healthError,
   activeTab,
   onTabChange,
-  onReset,
+  onClearAll,
+  authRequired = false,
+  isUnlocked = true,
+  onLockOrUnlock,
 }: {
   health: HealthResponse | null
   healthError: string | null
   activeTab: AppTab
   onTabChange: (tab: AppTab) => void
-  onReset: () => Promise<{ cleared: number }>
+  onClearAll: () => Promise<ClearAllResponse>
+  authRequired?: boolean
+  isUnlocked?: boolean
+  onLockOrUnlock?: () => void
 }) {
   const online = !!health && health.status === 'ok' && !healthError
-  const [resetState, setResetState] = useState<ResetState>('idle')
-  const [clearedCount, setClearedCount] = useState<number>(0)
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [clearState, setClearState] = useState<ClearState>('idle')
+  const [clearErr, setClearErr] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const timerRef = useRef<number | null>(null)
   const activeLabel = APP_TABS.find((t) => t.id === activeTab)?.label ?? 'Dashboard'
@@ -57,44 +66,31 @@ export default function Navbar({
     setMenuOpen(false)
   }
 
-  const handleReset = async () => {
-    if (resetState !== 'idle') return
+  const handleConfirmClearAll = async () => {
+    if (clearState === 'clearing') return
     if (timerRef.current !== null) window.clearTimeout(timerRef.current)
-
-    setResetState('resetting')
-    const startedAt = Date.now()
+    setClearState('clearing')
+    setClearErr(null)
     try {
-      const res = await onReset()
-      const elapsed = Date.now() - startedAt
-      if (elapsed < 450) {
-        await new Promise((r) => window.setTimeout(r, 450 - elapsed))
-      }
-      setClearedCount(res.cleared)
-      setResetState('done')
+      await onClearAll()
+      setConfirmOpen(false)
+      setClearState('done')
       timerRef.current = window.setTimeout(() => {
-        setResetState('idle')
+        setClearState('idle')
         timerRef.current = null
-      }, 2200)
+      }, 2400)
     } catch (err) {
-      console.error(err)
-      setResetState('error')
-      timerRef.current = window.setTimeout(() => {
-        setResetState('idle')
-        timerRef.current = null
-      }, 2500)
+      setClearErr((err as Error).message || 'Clear all failed')
+      setClearState('error')
     }
   }
 
-  const resetDisabled = resetState === 'resetting'
-
-  const resetButtonClasses =
-    resetState === 'resetting'
-      ? 'border-[rgba(59,130,246,0.5)] bg-[rgba(59,130,246,0.16)] text-[#93c5fd] cursor-wait'
-      : resetState === 'done'
+  const clearButtonClasses =
+    clearState === 'clearing'
+      ? 'border-[rgba(244,63,94,0.45)] bg-rose-500/15 text-rose-300 cursor-wait'
+      : clearState === 'done'
         ? 'border-[rgba(16,185,129,0.45)] bg-emerald-500/15 text-emerald-300 cursor-default'
-        : resetState === 'error'
-          ? 'border-[rgba(244,63,94,0.45)] bg-rose-500/15 text-rose-300 cursor-default'
-          : 'border-[rgba(148,163,184,0.24)] bg-[#171d29] text-[#cbd5e1] hover:border-[rgba(244,63,94,0.4)] hover:bg-rose-500/10 hover:text-rose-300 active:scale-[0.98]'
+        : 'border-[rgba(148,163,184,0.24)] bg-[#171d29] text-[#cbd5e1] hover:border-[rgba(244,63,94,0.45)] hover:bg-rose-500/10 hover:text-rose-300 active:scale-[0.98]'
 
   return (
     <>
@@ -136,36 +132,50 @@ export default function Navbar({
           </div>
         </div>
 
-        {/* Primary topbar action: Reset with clear busy/done/error feedback */}
-        <div className="flex shrink-0 items-center gap-2.5">
+        {/* Topbar actions: optional Admin Lock + global Clear All */}
+        <div className="flex shrink-0 items-center gap-2">
+          {authRequired && onLockOrUnlock && (
+            <button
+              type="button"
+              onClick={onLockOrUnlock}
+              title={isUnlocked ? 'Lock admin session' : 'Unlock admin actions'}
+              className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-[12px] font-semibold transition ${
+                isUnlocked
+                  ? 'border-[rgba(16,185,129,0.35)] bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                  : 'border-[rgba(245,158,11,0.35)] bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+              }`}
+            >
+              <Lock className="h-3.5 w-3.5" />
+              <span>{isUnlocked ? 'Lock' : 'Unlock'}</span>
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => void handleReset()}
-            disabled={resetDisabled}
-            aria-busy={resetState === 'resetting'}
+            onClick={() => {
+              setClearErr(null)
+              setClearState('idle')
+              setConfirmOpen(true)
+            }}
+            disabled={clearState === 'clearing'}
             aria-live="polite"
-            title="Clear all recorded detections (reset counters to zero)"
-            className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-[12.5px] font-semibold transition ${resetButtonClasses}`}
+            title="Delete all events, alert logs, SMTP password/settings, and reset global defaults"
+            className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-[12.5px] font-semibold transition ${clearButtonClasses}`}
           >
-            {resetState === 'resetting' ? (
+            {clearState === 'clearing' ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : resetState === 'done' ? (
+            ) : clearState === 'done' ? (
               <Check className="h-3.5 w-3.5" />
-            ) : resetState === 'error' ? (
+            ) : clearState === 'error' ? (
               <AlertTriangle className="h-3.5 w-3.5" />
             ) : (
-              <RotateCcw className="h-3.5 w-3.5" />
+              <Trash2 className="h-3.5 w-3.5" />
             )}
             <span>
-              {resetState === 'resetting'
-                ? 'Resetting…'
-                : resetState === 'done'
-                  ? clearedCount > 0
-                    ? `Cleared (${clearedCount})`
-                    : 'All clear'
-                  : resetState === 'error'
-                    ? 'Reset failed'
-                    : 'Reset'}
+              {clearState === 'clearing'
+                ? 'Clearing…'
+                : clearState === 'done'
+                  ? 'All cleared'
+                  : 'Clear All'}
             </span>
           </button>
         </div>
@@ -219,7 +229,7 @@ export default function Navbar({
           </nav>
         </div>
 
-        {/* Sidebar engine status card (existing health + model_loaded state) */}
+        {/* Sidebar engine status card */}
         <div
           className="flex shrink-0 items-center gap-2.5 rounded-lg border border-[rgba(148,163,184,0.13)] bg-[#12161f] px-3 py-2.5 text-[#8b95a7]"
           title={
@@ -249,6 +259,29 @@ export default function Navbar({
           </div>
         </div>
       </aside>
+
+      <ConfirmModal
+        open={confirmOpen}
+        title="Clear all application data?"
+        description="This action permanently deletes all stored data and resets every configuration back to defaults:"
+        items={[
+          'All detection events and dashboard statistics',
+          'All email alert delivery logs (history)',
+          'Saved SMTP server settings, recipients, and encrypted password',
+          'Notification rules, cooldown/digest queue, and timers',
+          'Global default detection model and threshold (reset to Logistic Regression, t=0.50)',
+          'Active Access Log Monitor will be stopped if running',
+        ]}
+        confirmLabel="Clear everything"
+        busy={clearState === 'clearing'}
+        error={clearErr}
+        onConfirm={() => void handleConfirmClearAll()}
+        onCancel={() => {
+          setConfirmOpen(false)
+          setClearErr(null)
+          setClearState('idle')
+        }}
+      />
     </>
   )
 }

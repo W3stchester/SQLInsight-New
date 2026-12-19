@@ -1,46 +1,56 @@
 # REST API Reference (`docs/API.md`)
 
-Interactive Swagger UI is automatically served by FastAPI at **`http://localhost:3000/docs`** (ReDoc at `/redoc`).
+Interactive Swagger UI is automatically served by FastAPI at **`http://127.0.0.1:3000/docs`** (ReDoc at `/redoc`).
+
+## Optional Admin Token Protection (`ADMIN_TOKEN`)
+
+If `ADMIN_TOKEN` is left empty (default), all endpoints are open for local use. When `ADMIN_TOKEN` is set in `.env` or the process environment, protected endpoints require `Authorization: Bearer <ADMIN_TOKEN>` (or `X-Admin-Token: <ADMIN_TOKEN>`), verified in constant time via `hmac.compare_digest`.
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/auth/status` | Returns `{ auth_required, authenticated }` without exposing the token |
+| `POST` | `/api/auth/verify` | Validates the provided admin token (`401` if invalid) |
 
 ## Health, Model & Global Settings
 
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/api/health` | Service health, `version`, `engine`, `storage`, `model_loaded`, `monitor_running` |
-| `GET` | `/api/model` | Full `metrics.json` payload (5-model comparison, 5-fold CV, ablation, OOD, threshold tuning, bias audit, figure list) |
-| `GET` | `/api/settings/detection` | Read the global default detection model and threshold (`default_model_id`, `default_threshold`, `available_models`) |
-| `PUT` | `/api/settings/detection` | Save global default model and threshold (applied to CSV Batch, Log Import, Log Monitor, and Query Scan defaults) |
-| `GET` | `/api/figures/{name}` | Download an allowlisted 200-DPI thesis PNG figure |
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `GET` | `/api/health` | Public | Service health, `version`, `engine`, `storage`, `model_loaded`, `monitor_running`, `auth_required` |
+| `GET` | `/api/model` | Public | Full `metrics.json` payload (5-model comparison, 5-fold CV, ablation, OOD, threshold tuning, bias audit) |
+| `GET` | `/api/settings/detection` | Public | Read the global default detection model and threshold (`default_model_id`, `default_threshold`, `available_models`) |
+| `PUT` | `/api/settings/detection` | Admin* | Save global default model and threshold (single source of truth for Query Scan, CSV Batch, Log Import, and Log Monitor) |
 
 ## Detection & Log Monitoring
 
-| Method | Endpoint | Description |
-|---|---|---|
-| `POST` | `/api/scan` | Classify one query (uses global model/threshold unless overridden), store in SQLite, return XAI (+ optional 5-model comparison), and dispatch email alert rules |
-| `POST` | `/api/scan/compare` | Compare all 5 models side-by-side on one query without writing to SQLite (defaults to global threshold) |
-| `POST` | `/api/scan/batch` | Parse CSV via `pandas` (`query`/`payload`/`input` or col 0, max **200,000 rows / 100 MB**), run vectorized `detect_batch()` in chunks, bulk-insert into SQLite, send one batch summary alert if suspicious rows exist |
-| `GET` | `/api/monitor/status` | Threaded Apache/Nginx log tailer state |
-| `POST` | `/api/monitor/start` | Start tailing `{ "log_path": "logs/access.log" }` using the global default model/threshold |
-| `POST` | `/api/monitor/stop` | Stop tailing the active log file |
-| `POST` | `/api/monitor/analyze` | Parse & classify pasted Apache/Nginx log lines (max 100), skipping lines already stored in SQLite |
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `POST` | `/api/scan` | Admin* | Classify one query (uses global model/threshold unless overridden), store in SQLite (without writing to `logs/access.log`), return XAI (+ optional 5-model comparison), and dispatch email alert rules |
+| `POST` | `/api/scan/batch` | Admin* | Parse CSV via `pandas` (`query`/`payload`/`input` or col 0, max **200,000 rows / 100 MB**), run vectorized `detect_batch()` in chunks, bulk-insert into SQLite, send one batch summary alert if suspicious rows exist |
+| `GET` | `/api/monitor/status` | Public | Threaded Apache/Nginx log tailer state |
+| `POST` | `/api/monitor/start` | Admin* | Start tailing `{ "log_path": "logs/access.log" }` using the global default model/threshold |
+| `POST` | `/api/monitor/stop` | Admin* | Stop tailing the active log file |
+| `POST` | `/api/monitor/analyze` | Admin* | Parse & classify pasted Apache/Nginx log lines (max 100), skipping lines already stored in SQLite |
 
-## Events, Pagination, Stats & Streaming Export
+## Events, Pagination, Stats, Streaming Export & System Reset
 
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/api/events` | Paginated, filtered events (`page`, `page_size` up to `100`, `verdict`, `attack_type`, `source`, `min_risk`, `q`, `hours`). Returns `{ events, total, page, page_size, total_pages, limit, truncated }` |
-| `GET` | `/api/events/export` | **Unbounded streaming export** of all matching events as CSV (`format=csv`) or JSON (`format=json`) using keyset pagination |
-| `GET` | `/api/stats` | SQL-aggregated KPI totals, 24h timeline, attack-type distribution (all synchronized with active filters), plus model headline metrics |
-| `POST` | `/api/reset` | Clear all scanned events from SQLite via SQLAlchemy |
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `GET` | `/api/events` | Public | Paginated, filtered events (`page`, `page_size` up to `100`, `verdict`, `attack_type`, `source`, `min_risk`, `q`, `hours`). Returns `{ events, total, page, page_size, total_pages, truncated }` |
+| `GET` | `/api/events/export` | Admin* | **Unbounded streaming export** of all matching events as CSV (`format=csv`) or JSON (`format=json`) using keyset pagination |
+| `GET` | `/api/stats` | Public | SQL-aggregated KPI totals, 24h timeline, attack-type distribution (all synchronized with active filters), plus model headline metrics |
+| `POST` | `/api/reset` | Admin* | Clear **only** detection events from SQLite (keeps SMTP, alert history, and global model settings) |
+| `POST` | `/api/system/clear-all` | Admin* | **Clear everything**: stops Log Monitor if running, clears cooldown/digest timers, deletes all events, alert delivery logs, SMTP/notification settings (including encrypted password), and resets global model/threshold to defaults |
 
-## Email Alerts, Encrypted SMTP, Cooldown, Digest & History
+## Email Alerts, Encrypted SMTP, Cooldown, Digest & Paginated History
 
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/api/alerts/settings` | Read alert rules and SMTP config (never returns password or ciphertext; includes `password_set`, `password_encrypted`, `password_decrypt_error`, `pending_digest_count`) |
-| `PUT` | `/api/alerts/smtp` | Save SMTP settings; encrypts password at rest using Fernet (`enc::` prefix). Blank password keeps the saved encrypted secret |
-| `PUT` | `/api/alerts/notifications` | Save notification toggle, active recipients, event sources, `min_risk` (`50–100`), `cooldown_seconds` (`0–86400`), `digest_enabled`, and `digest_interval_minutes` (`1–1440`) |
-| `POST` | `/api/alerts/test` | Send a test email immediately and log the outcome (`sent` or `failed`) in `alert_logs` |
-| `GET` | `/api/alerts/history` | List delivery audit logs (`limit` up to `200`, optional `status=sent\|failed\|suppressed`) |
-| `DELETE` | `/api/alerts/history` | Clear all rows from `alert_logs` |
-| `POST` | `/api/alerts/digest/flush` | Send any queued digest events immediately as one summary email |
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `GET` | `/api/alerts/settings` | Admin* | Read alert rules and SMTP config (never returns password or ciphertext; includes `password_set`, `password_encrypted`, `password_decrypt_error`, `pending_digest_count`) |
+| `PUT` | `/api/alerts/smtp` | Admin* | Save SMTP settings; encrypts password at rest using Fernet (`enc::` prefix). Blank password keeps the saved encrypted secret |
+| `PUT` | `/api/alerts/notifications` | Admin* | Save notification toggle, active recipients, event sources, `min_risk` (`50–100`), `cooldown_seconds` (`0–86400`), `digest_enabled`, and `digest_interval_minutes` (`1–1440`) |
+| `POST` | `/api/alerts/test` | Admin* | Send a test email immediately and log the outcome (`sent` or `failed`) in `alert_logs` |
+| `GET` | `/api/alerts/history` | Admin* | Paginated delivery audit logs (`page`, `page_size` up to `100`, optional `status=sent\|failed\|suppressed`). Returns `{ items, total, page, page_size, total_pages }` |
+| `DELETE` | `/api/alerts/history` | Admin* | Clear all rows from `alert_logs` |
+| `POST` | `/api/alerts/digest/flush` | Admin* | Send any queued digest events immediately as one summary email |
+
+*`Admin*` routes are open when `ADMIN_TOKEN` is unset (default), and enforce Bearer/header token verification when `ADMIN_TOKEN` is configured.

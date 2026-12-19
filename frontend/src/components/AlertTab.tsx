@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  AlertCircle, AlertTriangle, Check, ChevronDown, Clock, Loader2, Lock, Mail, Plug, Plus,
-  RefreshCw, Send, SlidersHorizontal, Trash2, Users, X,
+  AlertCircle, AlertTriangle, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
+  Clock, Loader2, Lock, Mail, Plug, Plus, RefreshCw, Send, SlidersHorizontal, Trash2, Users, X,
 } from 'lucide-react'
 import {
   clearAlertHistory, flushAlertDigest, getAlertHistory, getAlertSettings,
@@ -9,7 +9,7 @@ import {
 } from '../lib/api'
 import { absoluteTime, relativeTime } from '../lib/format'
 import type { AlertLogItem, AlertSettings } from '../types'
-import { Card } from './ui'
+import { Card, ConfirmModal } from './ui'
 
 const DEFAULT_SOURCES = ['scanner', 'csv-batch', 'log-import', 'log-monitor']
 const DEFAULT_SETTINGS: AlertSettings = {
@@ -35,7 +35,19 @@ const DEFAULT_SETTINGS: AlertSettings = {
 }
 
 let cachedSettings: AlertSettings | null = null
-let cachedHistory: { items: AlertLogItem[]; total: number; status: string } | null = null
+let cachedHistory: {
+  items: AlertLogItem[]
+  total: number
+  page: number
+  pageSize: number
+  totalPages: number
+  status: string
+} | null = null
+
+export function clearAlertTabCache() {
+  cachedSettings = null
+  cachedHistory = null
+}
 
 const SOURCE_LABELS: Record<string, string> = {
   scanner: 'Query Scan',
@@ -237,9 +249,15 @@ export default function AlertTab() {
   // Card 3: Delivery History state
   const [history, setHistory] = useState<AlertLogItem[]>(() => (cachedHistory?.status === 'all' ? cachedHistory.items : []))
   const [historyTotal, setHistoryTotal] = useState(() => (cachedHistory?.status === 'all' ? cachedHistory.total : 0))
+  const [historyPage, setHistoryPage] = useState(() => (cachedHistory?.status === 'all' ? cachedHistory.page : 1))
+  const [historyPageSize, setHistoryPageSize] = useState(() => (cachedHistory?.status === 'all' ? cachedHistory.pageSize : 10))
+  const [historyTotalPages, setHistoryTotalPages] = useState(() => (cachedHistory?.status === 'all' ? cachedHistory.totalPages : 1))
   const [historyStatus, setHistoryStatus] = useState('all')
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyErr, setHistoryErr] = useState<string | null>(null)
+  const [clearHistoryOpen, setClearHistoryOpen] = useState(false)
+  const [clearHistoryBusy, setClearHistoryBusy] = useState(false)
+  const [clearHistoryErr, setClearHistoryErr] = useState<string | null>(null)
 
   const hydrate = (s: AlertSettings) => {
     cachedSettings = s
@@ -269,14 +287,27 @@ export default function AlertTab() {
     }
   }, [])
 
-  const loadHistory = useCallback(async (statusFilter: string) => {
+  const loadHistory = useCallback(async (statusFilter: string, page = 1, pageSize = 10) => {
     setHistoryLoading(true)
     setHistoryErr(null)
     try {
-      const res = await getAlertHistory({ limit: 50, status: statusFilter })
-      cachedHistory = { items: res.items, total: res.total, status: statusFilter }
+      const res = await getAlertHistory({ page, page_size: pageSize, status: statusFilter })
+      const resolvedPage = res.page ?? page
+      const resolvedSize = res.page_size ?? pageSize
+      const resolvedTotalPages = res.total_pages ?? 1
+      cachedHistory = {
+        items: res.items,
+        total: res.total,
+        page: resolvedPage,
+        pageSize: resolvedSize,
+        totalPages: resolvedTotalPages,
+        status: statusFilter,
+      }
       setHistory(res.items)
       setHistoryTotal(res.total)
+      setHistoryPage(resolvedPage)
+      setHistoryPageSize(resolvedSize)
+      setHistoryTotalPages(resolvedTotalPages)
     } catch (err) {
       setHistoryErr((err as Error).message)
     } finally {
@@ -295,8 +326,8 @@ export default function AlertTab() {
   }, [])
 
   useEffect(() => {
-    void loadHistory(historyStatus)
-  }, [historyStatus, loadHistory])
+    void loadHistory(historyStatus, historyPage, historyPageSize)
+  }, [historyStatus, historyPage, historyPageSize, loadHistory])
 
   function focusSmtpCard() {
     smtpCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -367,7 +398,7 @@ export default function AlertTab() {
       const res = await flushAlertDigest()
       setNotifyMsg(res.count > 0 ? `Digest processed (${res.count} event${res.count === 1 ? '' : 's'} - ${res.status}).` : 'No pending digest events.')
       await refreshSettings()
-      await loadHistory(historyStatus)
+      await loadHistory(historyStatus, 1, historyPageSize)
     } catch (err) {
       setNotifyErr((err as Error).message)
     } finally {
@@ -425,22 +456,32 @@ export default function AlertTab() {
       setSmtpErr((err as Error).message)
     } finally {
       setTesting(false)
-      await loadHistory(historyStatus)
+      await loadHistory(historyStatus, 1, historyPageSize)
     }
   }
 
-  async function handleClearHistory() {
-    setHistoryLoading(true)
-    setHistoryErr(null)
+  async function handleConfirmClearHistory() {
+    setClearHistoryBusy(true)
+    setClearHistoryErr(null)
     try {
       await clearAlertHistory()
-      cachedHistory = { items: [], total: 0, status: historyStatus }
+      cachedHistory = {
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: historyPageSize,
+        totalPages: 1,
+        status: historyStatus,
+      }
       setHistory([])
       setHistoryTotal(0)
+      setHistoryPage(1)
+      setHistoryTotalPages(1)
+      setClearHistoryOpen(false)
     } catch (err) {
-      setHistoryErr((err as Error).message)
+      setClearHistoryErr((err as Error).message)
     } finally {
-      setHistoryLoading(false)
+      setClearHistoryBusy(false)
     }
   }
 
@@ -965,7 +1006,10 @@ export default function AlertTab() {
             <select
               aria-label="Filter delivery history status"
               value={historyStatus}
-              onChange={(e) => setHistoryStatus(e.target.value)}
+              onChange={(e) => {
+                setHistoryStatus(e.target.value)
+                setHistoryPage(1)
+              }}
               className="h-8 rounded-md border border-[rgba(148,163,184,0.16)] bg-[#0c1017] px-2.5 text-[12px] text-[#cbd5e1] outline-none"
             >
               <option value="all">All statuses</option>
@@ -975,7 +1019,7 @@ export default function AlertTab() {
             </select>
             <button
               type="button"
-              onClick={() => void loadHistory(historyStatus)}
+              onClick={() => void loadHistory(historyStatus, historyPage, historyPageSize)}
               disabled={historyLoading}
               className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[rgba(148,163,184,0.2)] bg-[#0c1017] px-2.5 text-[12px] text-[#cbd5e1] transition hover:text-[#f1f5f9] disabled:opacity-50"
             >
@@ -984,8 +1028,11 @@ export default function AlertTab() {
             </button>
             <button
               type="button"
-              onClick={() => void handleClearHistory()}
-              disabled={historyLoading || historyTotal === 0}
+              onClick={() => {
+                setClearHistoryErr(null)
+                setClearHistoryOpen(true)
+              }}
+              disabled={historyLoading || clearHistoryBusy || historyTotal === 0}
               className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[rgba(244,63,94,0.28)] bg-rose-500/10 px-2.5 text-[12px] text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -1005,6 +1052,7 @@ export default function AlertTab() {
             No email alert activity recorded yet. Send a test email or trigger a detection rule to populate this log.
           </div>
         ) : (
+          <>
           <div className="scroll-thin max-h-[22rem] overflow-auto">
             <table className="w-full min-w-[720px] border-collapse text-left text-[12px]">
               <thead>
@@ -1047,8 +1095,94 @@ export default function AlertTab() {
               </tbody>
             </table>
           </div>
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[rgba(148,163,184,0.1)] pt-3 text-[11.5px] text-[#8b95a7]">
+            <div className="flex flex-wrap items-center gap-3">
+              <span>
+                Showing{' '}
+                <strong className="font-mono text-[#cbd5e1]">
+                  {historyTotal === 0 ? 0 : (historyPage - 1) * historyPageSize + 1}–{Math.min(historyTotal, (historyPage - 1) * historyPageSize + history.length)}
+                </strong>{' '}
+                of <strong className="font-mono text-[#cbd5e1]">{historyTotal.toLocaleString()}</strong> log{historyTotal === 1 ? '' : 's'}
+              </span>
+              <select
+                aria-label="Alert logs per page"
+                value={historyPageSize}
+                onChange={(e) => {
+                  setHistoryPageSize(Number(e.target.value))
+                  setHistoryPage(1)
+                }}
+                className="h-7 rounded border border-[rgba(148,163,184,0.16)] bg-[#0c1017] px-2 text-[11.5px] text-[#cbd5e1] outline-none"
+              >
+                <option value={10}>10 / page</option>
+                <option value={25}>25 / page</option>
+                <option value={50}>50 / page</option>
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="First history page"
+                disabled={historyPage <= 1 || historyLoading}
+                onClick={() => setHistoryPage(1)}
+                className="grid h-7 w-7 place-items-center rounded border border-[rgba(148,163,184,0.16)] bg-[#0c1017] text-[#cbd5e1] transition hover:border-[rgba(148,163,184,0.35)] disabled:cursor-not-allowed disabled:opacity-35"
+              >
+                <ChevronsLeft className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Previous history page"
+                disabled={historyPage <= 1 || historyLoading}
+                onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+                className="grid h-7 w-7 place-items-center rounded border border-[rgba(148,163,184,0.16)] bg-[#0c1017] text-[#cbd5e1] transition hover:border-[rgba(148,163,184,0.35)] disabled:cursor-not-allowed disabled:opacity-35"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </button>
+              <span className="px-2 font-mono text-[11.5px] text-[#cbd5e1]">
+                Page {historyPage} / {historyTotalPages}
+              </span>
+              <button
+                type="button"
+                aria-label="Next history page"
+                disabled={historyPage >= historyTotalPages || historyLoading}
+                onClick={() => setHistoryPage((p) => Math.min(historyTotalPages, p + 1))}
+                className="grid h-7 w-7 place-items-center rounded border border-[rgba(148,163,184,0.16)] bg-[#0c1017] text-[#cbd5e1] transition hover:border-[rgba(148,163,184,0.35)] disabled:cursor-not-allowed disabled:opacity-35"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Last history page"
+                disabled={historyPage >= historyTotalPages || historyLoading}
+                onClick={() => setHistoryPage(historyTotalPages)}
+                className="grid h-7 w-7 place-items-center rounded border border-[rgba(148,163,184,0.16)] bg-[#0c1017] text-[#cbd5e1] transition hover:border-[rgba(148,163,184,0.35)] disabled:cursor-not-allowed disabled:opacity-35"
+              >
+                <ChevronsRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+          </>
         )}
       </Card>
+
+      <ConfirmModal
+        open={clearHistoryOpen}
+        title="Clear alert delivery history?"
+        description="This permanently deletes all recorded email delivery logs from SQLite."
+        items={[
+          `All ${historyTotal.toLocaleString()} delivery log entr${historyTotal === 1 ? 'y' : 'ies'} (sent, failed, and suppressed)`,
+          'Your SMTP configuration and notification rules will remain intact',
+        ]}
+        confirmLabel="Clear history"
+        busy={clearHistoryBusy}
+        error={clearHistoryErr}
+        onConfirm={() => void handleConfirmClearHistory()}
+        onCancel={() => {
+          setClearHistoryOpen(false)
+          setClearHistoryErr(null)
+        }}
+      />
     </section>
   )
 }

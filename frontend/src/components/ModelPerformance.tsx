@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertCircle, BrainCircuit, Check, CheckCircle2, Download, FlaskConical, Globe, Info, Loader2, ShieldCheck, Sliders } from 'lucide-react'
+import { AlertCircle, BrainCircuit, Check, CheckCircle2, FlaskConical, Globe, Info, Loader2, ShieldCheck, Sliders } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { saveDetectionSettings } from '../lib/api'
 import type { ConfusionMatrix, CurvePoint, DetectionSettings, ModelComparisonRow, ModelResponse } from '../types'
@@ -21,15 +21,6 @@ const CATEGORY_LABELS: Record<string, string> = {
   hex_char_encoding: 'Hex / CHAR',
   whitespace_bypass: 'Whitespace',
   benign: 'Benign',
-}
-
-const FIGURE_LABELS: Record<string, string> = {
-  'roc_curve.png': 'ROC Curve',
-  'pr_curve.png': 'PR Curve',
-  'threshold_tuning.png': 'Threshold Tuning',
-  'model_comparison.png': 'Model Comparison',
-  'ablation_study.png': 'Ablation Study',
-  'confusion_matrix_lr.png': 'Confusion Matrix (LR)',
 }
 
 const TOOLTIP_STYLE = {
@@ -489,54 +480,29 @@ export default function ModelPerformance({
               </div>
             )}
 
-            {/* OOD stress benchmark & exported PNG figures */}
-            {(model.ood_benchmark || (model.figures?.length ?? 0) > 0) && (
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                {model.ood_benchmark && (
-                  <Panel title="Curated OOD Stress Benchmark" icon={<Globe className="h-3.5 w-3.5 text-[#a78bfa]" />} right={`${model.ood_benchmark.samples} unseen cases`} subtitle={model.ood_benchmark.note}>
-                    <table className="w-full min-w-[360px] text-left text-[11.5px]">
-                      <thead>
-                        <tr className="border-b border-[rgba(148,163,184,0.12)] text-[#647084]">
-                          <th className="py-1.5 pr-2">Model</th>
-                          {['Acc', 'F1', 'FPR', 'FP / FN'].map((h) => <th key={h} className="px-2 py-1.5 text-right">{h}</th>)}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {model.ood_benchmark.models.map((r) => (
-                          <tr key={r.id} className="border-t border-[rgba(148,163,184,0.08)]">
-                            <td className="py-1.5 pr-2 font-medium text-[#e2e8f0]">{r.name}</td>
-                            <td className="px-2 py-1.5 text-right font-mono tabular-nums text-[#cbd5e1]">{r.accuracy.toFixed(1)}%</td>
-                            <td className="px-2 py-1.5 text-right font-mono font-semibold tabular-nums text-[#f1f5f9]">{r.f1.toFixed(1)}%</td>
-                            <td className="px-2 py-1.5 text-right font-mono tabular-nums text-[#6ee7b7]">{r.fpr.toFixed(1)}%</td>
-                            <td className="pl-2 py-1.5 text-right font-mono tabular-nums text-[#94a3b8]">{r.confusion_matrix.fp} / {r.confusion_matrix.fn}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </Panel>
-                )}
-
-                {model.figures && model.figures.length > 0 && (
-                  <Panel title="Thesis Figures (200 DPI PNG)" icon={<Download className="h-3.5 w-3.5 text-[#38bdf8]" />} subtitle="Matplotlib plots ready for direct insertion into Word or LaTeX.">
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {model.figures.map((figPath) => {
-                        const file = figPath.split('/').pop() ?? figPath
-                        return (
-                          <a
-                            key={file}
-                            href={`/api/figures/${file}`}
-                            download={file}
-                            className="flex items-center justify-between gap-2 rounded-md border border-[rgba(148,163,184,0.15)] bg-[#0c1017] px-3 py-2 text-[11.5px] font-medium text-[#cbd5e1] transition hover:border-[rgba(56,189,248,0.4)] hover:text-[#f1f5f9]"
-                          >
-                            <span className="truncate">{FIGURE_LABELS[file] ?? file}</span>
-                            <Download className="h-3.5 w-3.5 shrink-0 text-[#38bdf8]" />
-                          </a>
-                        )
-                      })}
-                    </div>
-                  </Panel>
-                )}
-              </div>
+            {/* OOD stress benchmark */}
+            {model.ood_benchmark && (
+              <Panel title="Curated OOD Stress Benchmark" icon={<Globe className="h-3.5 w-3.5 text-[#a78bfa]" />} right={`${model.ood_benchmark.samples} unseen cases`} subtitle={model.ood_benchmark.note}>
+                <table className="w-full min-w-[360px] text-left text-[11.5px]">
+                  <thead>
+                    <tr className="border-b border-[rgba(148,163,184,0.12)] text-[#647084]">
+                      <th className="py-1.5 pr-2">Model</th>
+                      {['Acc', 'F1', 'FPR', 'FP / FN'].map((h) => <th key={h} className="px-2 py-1.5 text-right">{h}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {model.ood_benchmark.models.map((r) => (
+                      <tr key={r.id} className="border-t border-[rgba(148,163,184,0.08)]">
+                        <td className="py-1.5 pr-2 font-medium text-[#e2e8f0]">{r.name}</td>
+                        <td className="px-2 py-1.5 text-right font-mono tabular-nums text-[#cbd5e1]">{r.accuracy.toFixed(1)}%</td>
+                        <td className="px-2 py-1.5 text-right font-mono font-semibold tabular-nums text-[#f1f5f9]">{r.f1.toFixed(1)}%</td>
+                        <td className="px-2 py-1.5 text-right font-mono tabular-nums text-[#6ee7b7]">{r.fpr.toFixed(1)}%</td>
+                        <td className="pl-2 py-1.5 text-right font-mono tabular-nums text-[#94a3b8]">{r.confusion_matrix.fp} / {r.confusion_matrix.fn}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </Panel>
             )}
 
             <div className="flex items-start gap-2 rounded-md border border-[rgba(148,163,184,0.13)] bg-[#0c1017] px-3.5 py-2.5 text-[11.5px] text-[#8b95a7]">
@@ -544,7 +510,7 @@ export default function ModelPerformance({
               <span>
                 <strong className="text-[#cbd5e1]">Transparency Note:</strong>{' '}
                 {model.attack_type_note ?? 'Attack type labels are assigned via post-detection rule tagging (Regex), NOT multi-class ML.'}{' '}
-                Reproducible via <code className="font-mono text-[#e2e8f0]">python3 ml/train_model.py</code> (<code className="font-mono text-[#e2e8f0]">ml/artifacts/thesis_tables.md</code>).
+                Reproducible via <code className="font-mono text-[#e2e8f0]">python3 ml/train_model.py</code>.
               </span>
             </div>
           </div>

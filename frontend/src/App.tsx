@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { getDetectionSettings, getEvents, getHealth, getModel, getStats, postReset } from './lib/api'
+import { KeyRound, Loader2, X } from 'lucide-react'
+import {
+  getDetectionSettings, getEvents, getHealth, getModel, getStats,
+  hasAdminToken, postClearAll, postReset, setAdminToken, setUnauthorizedHandler, verifyAdminToken,
+} from './lib/api'
 import { usePolling } from './lib/usePolling'
 import type { DetectionSettings, EventFilterParams } from './types'
 import Navbar, { type AppTab } from './components/Navbar'
@@ -10,7 +14,7 @@ import ThreatTimeline from './components/ThreatTimeline'
 import AttackTypes from './components/AttackTypes'
 import LiveFeed from './components/LiveFeed'
 import ModelPerformance from './components/ModelPerformance'
-import AlertTab from './components/AlertTab'
+import AlertTab, { clearAlertTabCache } from './components/AlertTab'
 import Footer from './components/Footer'
 
 function readInitialTab(): AppTab {
@@ -36,6 +40,29 @@ export default function App() {
   })
   const [debouncedQ, setDebouncedQ] = useState('')
   const [resetKey, setResetKey] = useState(0)
+  const [clearAllKey, setClearAllKey] = useState(0)
+
+  // Optional ADMIN_TOKEN unlock state (token stays strictly in JS memory)
+  const [isUnlocked, setIsUnlocked] = useState(() => hasAdminToken())
+  const [authModalOpen, setAuthModalOpen] = useState(false)
+  const [tokenInput, setTokenInput] = useState('')
+  const [authBusy, setAuthBusy] = useState(false)
+  const [authErr, setAuthErr] = useState<string | null>(null)
+
+  const refreshDetectionSettings = useCallback(() => {
+    getDetectionSettings()
+      .then(setDetectionSettings)
+      .catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setAdminToken('')
+      setIsUnlocked(false)
+      setAuthModalOpen(true)
+    })
+    return () => setUnauthorizedHandler(null)
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -81,6 +108,7 @@ export default function App() {
   const filterKey = JSON.stringify(effectiveFilter)
 
   const health = usePolling(getHealth, 10000)
+  const authRequired = Boolean(health.data?.auth_required)
   const fetchStats = useCallback(
     (signal: AbortSignal) => getStats(effectiveFilter, signal),
     [effectiveFilter],
@@ -98,7 +126,7 @@ export default function App() {
     events.refresh()
   }, [stats.refresh, events.refresh])
 
-  const handleReset = useCallback(async () => {
+  const handleResetEvents = useCallback(async () => {
     const res = await postReset()
     setResetKey((k) => k + 1)
     setFilter((prev) => ({ ...prev, page: 1 }))
@@ -107,6 +135,56 @@ export default function App() {
     return { cleared: res.cleared }
   }, [stats.refresh, events.refresh])
 
+  const handleClearAll = useCallback(async () => {
+    const res = await postClearAll()
+    clearAlertTabCache()
+    setResetKey((k) => k + 1)
+    setClearAllKey((k) => k + 1)
+    setFilter((prev) => ({ ...prev, page: 1 }))
+    stats.refresh()
+    events.refresh()
+    health.refresh()
+    refreshDetectionSettings()
+    return res
+  }, [stats.refresh, events.refresh, health.refresh, refreshDetectionSettings])
+
+  const handleLockOrUnlock = useCallback(() => {
+    if (isUnlocked) {
+      setAdminToken('')
+      setIsUnlocked(false)
+    } else {
+      setAuthErr(null)
+      setTokenInput('')
+      setAuthModalOpen(true)
+    }
+  }, [isUnlocked])
+
+  const handleUnlockSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!tokenInput.trim()) {
+      setAuthErr('Enter the admin token configured in ADMIN_TOKEN.')
+      return
+    }
+    setAuthBusy(true)
+    setAuthErr(null)
+    try {
+      const ok = await verifyAdminToken(tokenInput)
+      if (!ok) {
+        setAuthErr('Invalid admin token.')
+        return
+      }
+      setIsUnlocked(true)
+      setTokenInput('')
+      setAuthModalOpen(false)
+      setClearAllKey((k) => k + 1)
+      refreshDetectionSettings()
+    } catch (err) {
+      setAuthErr((err as Error).message || 'Verification failed')
+    } finally {
+      setAuthBusy(false)
+    }
+  }
+
   return (
     <div className="app-bg grid min-h-dvh w-full grid-cols-1 grid-rows-[56px_1fr] lg:grid-cols-[248px_minmax(0,1fr)]">
       <Navbar
@@ -114,7 +192,10 @@ export default function App() {
         healthError={health.error}
         activeTab={activeTab}
         onTabChange={handleTabChange}
-        onReset={handleReset}
+        onClearAll={handleClearAll}
+        authRequired={authRequired}
+        isUnlocked={isUnlocked}
+        onLockOrUnlock={handleLockOrUnlock}
       />
 
       <div className="flex min-w-0 flex-col">
@@ -146,6 +227,7 @@ export default function App() {
                 error={events.error}
                 filter={filter}
                 onFilterChange={handleFilterChange}
+                onResetEvents={handleResetEvents}
               />
             </div>
           )}
@@ -168,6 +250,7 @@ export default function App() {
           {activeTab === 'model' && (
             <div role="tabpanel">
               <ModelPerformance
+                key={clearAllKey}
                 model={model.data}
                 detectionSettings={detectionSettings}
                 onDetectionSettingsChange={setDetectionSettings}
@@ -178,13 +261,90 @@ export default function App() {
           {/* Tab 4: Alert (Email Notifications + SMTP + Delivery History) */}
           {activeTab === 'alert' && (
             <div role="tabpanel">
-              <AlertTab />
+              <AlertTab key={clearAllKey} />
             </div>
           )}
         </main>
 
         <Footer health={health.data} model={model.data} />
       </div>
+
+      {/* Optional ADMIN_TOKEN unlock dialog (only shown when ADMIN_TOKEN is set on the server) */}
+      {authModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
+          onClick={() => { if (!authBusy) setAuthModalOpen(false) }}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-token-title"
+        >
+          <form
+            onSubmit={(e) => void handleUnlockSubmit(e)}
+            className="w-full max-w-sm rounded-[10px] border border-[rgba(148,163,184,0.24)] bg-[#12161f] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[rgba(59,130,246,0.35)] bg-blue-500/10 text-[#60a5fa]">
+                  <KeyRound className="h-4 w-4" />
+                </span>
+                <div>
+                  <h3 id="admin-token-title" className="text-[15px] font-semibold text-[#f1f5f9]">
+                    Admin token required
+                  </h3>
+                  <p className="mt-1 text-[12px] text-[#94a3b8]">
+                    Enter the <code className="font-mono text-[#cbd5e1]">ADMIN_TOKEN</code> value to access protected settings and actions. Kept in memory only.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={() => setAuthModalOpen(false)}
+                aria-label="Close admin token dialog"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-[#8b95a7] hover:text-[#f1f5f9]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <input
+              type="password"
+              autoFocus
+              autoComplete="off"
+              value={tokenInput}
+              onChange={(e) => setTokenInput(e.target.value)}
+              placeholder="Enter ADMIN_TOKEN"
+              className="mt-4 h-10 w-full rounded-md border border-[rgba(148,163,184,0.2)] bg-[#0c1017] px-3 font-mono text-[13px] text-[#f1f5f9] placeholder:text-[#647084] outline-none focus:border-[rgba(96,165,250,0.55)]"
+            />
+
+            {authErr && (
+              <div role="alert" className="mt-2.5 rounded-md border border-[rgba(244,63,94,0.3)] bg-rose-500/10 px-3 py-2 text-[12px] text-rose-300">
+                {authErr}
+              </div>
+            )}
+
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={() => setAuthModalOpen(false)}
+                className="inline-flex h-9 items-center rounded-md border border-[rgba(148,163,184,0.22)] bg-[#141923] px-3.5 text-[12.5px] font-semibold text-[#cbd5e1] hover:text-[#f1f5f9]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={authBusy}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#3b82f6] px-4 text-[12.5px] font-semibold text-white hover:bg-[#2563eb] disabled:opacity-50"
+              >
+                {authBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>Unlock</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import {
   AlertTriangle, Clock, Info, Layers, Loader2, Search, ShieldCheck, Sparkles, Target,
 } from 'lucide-react'
@@ -6,14 +6,6 @@ import { postScan } from '../lib/api'
 import type { DetectionSettings, FeatureContribution, ModelComparisonVerdict, ScanEvent } from '../types'
 import { absoluteTime, clamp } from '../lib/format'
 import { VerdictBadge } from './ui'
-
-const MODEL_OPTIONS = [
-  { id: 'logistic_regression', label: 'Logistic Regression' },
-  { id: 'linear_svm', label: 'Linear SVM (Calibrated)' },
-  { id: 'complement_nb', label: 'Complement Naive Bayes' },
-  { id: 'random_forest', label: 'Random Forest (120 Trees)' },
-  { id: 'regex_baseline', label: 'Regex Baseline (Non-ML)' },
-]
 
 const EXAMPLES = [
   { label: "admin' OR '1'='1", payload: "admin' OR '1'='1", malicious: true },
@@ -33,18 +25,15 @@ export default function Scanner({
   onScanned?: () => void
 }) {
   const [query, setQuery] = useState('')
-  const [modelId, setModelId] = useState(detectionSettings?.default_model_id ?? 'logistic_regression')
-  const [threshold, setThreshold] = useState(detectionSettings?.default_threshold ?? 0.5)
   const [compareAll, setCompareAll] = useState(true)
   const [result, setResult] = useState<ScanEvent | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (!detectionSettings) return
-    setModelId(detectionSettings.default_model_id)
-    setThreshold(detectionSettings.default_threshold)
-  }, [detectionSettings?.default_model_id, detectionSettings?.default_threshold])
+  const activeModelId = detectionSettings?.default_model_id ?? 'logistic_regression'
+  const activeModelName =
+    detectionSettings?.available_models?.find((m) => m.id === activeModelId)?.name ?? activeModelId
+  const activeThreshold = (detectionSettings?.default_threshold ?? 0.5).toFixed(2)
 
   async function analyze(payload?: string) {
     const q = (payload ?? query).trim()
@@ -53,7 +42,7 @@ export default function Scanner({
     setLoading(true)
     setError(null)
     try {
-      setResult(await postScan(q, { model_id: modelId, threshold, compare: compareAll }))
+      setResult(await postScan(q, { compare: compareAll }))
       onScanned?.()
     } catch (e) {
       setError((e as Error).message || 'Scan failed')
@@ -69,7 +58,7 @@ export default function Scanner({
           SQL Injection Detection
         </h1>
         <p className="mt-1 text-[13.5px] leading-[1.45] text-[#8b95a7]">
-          Real-time scikit-learn classification with normalization, XAI n-gram contributions, live 5-model comparison, and threshold tuning.
+          Real-time scikit-learn classification with normalization, XAI n-gram contributions, and live 5-model comparison.
         </p>
       </div>
 
@@ -116,34 +105,14 @@ export default function Scanner({
           ))}
         </div>
 
-        {/* Live controls: active model, decision threshold, and 5-model comparison */}
+        {/* Active global detection config (read-only) & 5-model comparison toggle */}
         <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-md border border-[rgba(148,163,184,0.12)] bg-[#0c1017] px-3 py-2 text-[11.5px] text-[#8b95a7]">
-          <label className="flex items-center gap-2">
-            <span className="font-medium text-[#94a3b8]">Model:</span>
-            <select
-              aria-label="Select classification model"
-              value={modelId}
-              onChange={(e) => setModelId(e.target.value)}
-              className="rounded border border-[rgba(148,163,184,0.2)] bg-[#12161f] px-2 py-1 text-[11.5px] text-[#f1f5f9] outline-none"
-            >
-              {MODEL_OPTIONS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-            </select>
-          </label>
-          <label className="flex items-center gap-2">
-            <span className="font-medium text-[#94a3b8]">Threshold:</span>
-            <input
-              aria-label="Decision threshold"
-              type="range"
-              min={0.2}
-              max={0.95}
-              step={0.05}
-              value={threshold}
-              onChange={(e) => setThreshold(Number(e.target.value))}
-              style={{ ['--range-pct' as string]: `${((threshold - 0.2) / 0.75) * 100}%` }}
-              className="range-slider w-24 cursor-pointer"
-            />
-            <span className="w-10 font-mono font-semibold tabular-nums text-[#7dd3fc]">{threshold.toFixed(2)}</span>
-          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium text-[#94a3b8]">Global engine:</span>
+            <span className="font-mono font-semibold text-[#cbd5e1]">{activeModelName}</span>
+            <span className="font-mono text-[#7dd3fc]">t={activeThreshold}</span>
+            <span className="text-[#647084]">(change in Model Lab)</span>
+          </div>
           <label className="ml-auto flex cursor-pointer select-none items-center gap-2">
             <input type="checkbox" checked={compareAll} onChange={(e) => setCompareAll(e.target.checked)} className="h-3.5 w-3.5 accent-[#3b82f6]" />
             <Layers className="h-3.5 w-3.5 text-[#38bdf8]" />
@@ -157,7 +126,7 @@ export default function Scanner({
             {error}
           </div>
         )}
-        {result && <ResultCard event={result} />}
+        {result && <ResultCard event={result} modelLabel={activeModelName} />}
       </div>
     </section>
   )
@@ -278,10 +247,10 @@ function LiveModelComparison({ items, activeModelId, threshold }: { items: Model
   )
 }
 
-function ResultCard({ event }: { event: ScanEvent }) {
+function ResultCard({ event, modelLabel }: { event: ScanEvent; modelLabel: string }) {
   const isThreat = event.verdict === 'Suspicious'
   const pct = clamp(event.confidence * 100)
-  const activeLabel = MODEL_OPTIONS.find((m) => m.id === event.model_id)?.label ?? 'Logistic Regression'
+  const activeLabel = modelLabel || event.model_id || 'Logistic Regression'
 
   return (
     <div className={`mt-4 rounded-lg border bg-[#0e121a] p-4 ${isThreat ? 'border-[rgba(244,63,94,0.28)]' : 'border-[rgba(16,185,129,0.28)]'}`}>

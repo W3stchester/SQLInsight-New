@@ -65,17 +65,6 @@ class TestFastApiEndpoints(unittest.TestCase):
         self.assertEqual(body["threshold"], 0.7)
         self.assertEqual(len(body["comparison"]), 5)
 
-    def test_compare_endpoint(self) -> None:
-        res = self.client.post(
-            "/api/scan/compare",
-            json={"query": "admin' OR '1'='1'--", "threshold": 0.7},
-        )
-        self.assertEqual(res.status_code, 200)
-        body = res.json()
-        self.assertEqual(len(body["models"]), 5)
-        lr = next(m for m in body["models"] if m["id"] == "logistic_regression")
-        self.assertEqual(lr["verdict"], "Suspicious")
-
     def test_batch_monitor_and_export(self) -> None:
         empty_batch = self.client.post("/api/scan/batch", json={"csv": "   "})
         self.assertEqual(empty_batch.status_code, 400)
@@ -117,9 +106,10 @@ class TestFastApiEndpoints(unittest.TestCase):
         self.assertGreaterEqual(json_res.json()["count"], 2)
 
     def test_source_filter_and_filtered_stats(self) -> None:
-        ev = self.client.get("/api/events?source=csv-batch&limit=500")
+        ev = self.client.get("/api/events?source=csv-batch&page_size=100")
         self.assertEqual(ev.status_code, 200)
         body = ev.json()
+        self.assertNotIn("limit", body)
         rows = body["events"]
         self.assertTrue(len(rows) > 0)
         self.assertLessEqual(len(rows), 100)
@@ -406,13 +396,9 @@ class TestFastApiEndpoints(unittest.TestCase):
             db.commit()
             db.close()
 
-    def test_figures_allowlist_and_openapi(self) -> None:
-        ok_fig = self.client.get("/api/figures/roc_curve.png")
-        self.assertEqual(ok_fig.status_code, 200)
-        self.assertIn("image/png", ok_fig.headers["content-type"])
-
-        bad_fig = self.client.get("/api/figures/not_allowed.png")
-        self.assertEqual(bad_fig.status_code, 404)
+    def test_openapi_docs_and_removed_figures_route(self) -> None:
+        removed_fig = self.client.get("/api/figures/roc_curve.png")
+        self.assertEqual(removed_fig.status_code, 404)
 
         docs = self.client.get("/docs")
         self.assertEqual(docs.status_code, 200)
@@ -487,6 +473,125 @@ class TestFastApiEndpoints(unittest.TestCase):
             self.assertEqual(mock_run.call_count, 2)
             install_cmd = mock_run.call_args_list[1].args[0]
             self.assertIn("python3-h11", install_cmd)
+
+    def test_alert_history_pagination(self) -> None:
+        from backend.database import SessionLocal, record_alert_log
+        from backend.models import AlertLog
+
+        db = SessionLocal()
+        try:
+            db.query(AlertLog).delete()
+            db.commit()
+            for i in range(25):
+                record_alert_log(
+                    db,
+                    kind="detection",
+                    status="sent" if i % 2 == 0 else "suppressed",
+                    subject=f"Alert #{i}",
+                    recipients=["sec@example.com"],
+                    source="scanner",
+                )
+            p1 = self.client.get("/api/alerts/history?page=1&page_size=10").json()
+            self.assertEqual(p1["total"], 25)
+            self.assertEqual(p1["page"], 1)
+            self.assertEqual(p1["page_size"], 10)
+            self.assertEqual(p1["total_pages"], 3)
+            self.assertEqual(len(p1["items"]), 10)
+
+            p3 = self.client.get("/api/alerts/history?page=3&page_size=10").json()
+            self.assertEqual(p3["page"], 3)
+            self.assertEqual(len(p3["items"]), 5)
+        finally:
+            db.query(AlertLog).delete()
+            db.commit()
+            db.close()
+
+    def test_manual_scan_does_not_write_access_log(self) -> None:
+        from pathlib import Path
+        from backend.database import SessionLocal
+        from backend.models import Event
+
+        log_path = Path(__file__).resolve().parents[1] / "logs" / "access.log"
+        before = log_path.read_text(encoding="utf-8") if log_path.exists() else None
+        marker = "manual_scan_no_log_marker_99"
+        db = SessionLocal()
+        try:
+            res = self.client.post("/api/scan", json={"query": marker})
+            self.assertEqual(res.status_code, 200)
+            after = log_path.read_text(encoding="utf-8") if log_path.exists() else None
+            self.assertEqual(before, after)
+        finally:
+            db.query(Event).filter(Event.query.like(f"%{marker}%")).delete(synchronize_session=False)
+            db.commit()
+            db.close()
+
+    def test_optional_admin_token_auth(self) -> None:
+        import os
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {"ADMIN_TOKEN": "super-secret-unit-token"}):
+            h = self.client.get("/api/health").json()
+            self.assertTrue(h["auth_required"])
+
+            for method, path in (
+                ("POST", "/api/scan"),
+                ("POST", "/api/scan/batch"),
+                ("POST", "/api/monitor/analyze"),
+                ("GET", "/api/alerts/settings"),
+                ("GET", "/api/alerts/history"),
+                ("GET", "/api/events/export?format=csv"),
+                ("POST", "/api/reset"),
+                ("POST", "/api/system/clear-all"),
+                ("POST", "/api/auth/verify"),
+            ):
+                resp_none = self.client.request(method, path)
+                self.assertEqual(resp_none.status_code, 401, f"{method} {path} should require token")
+                resp_bad = self.client.request(method, path, headers={"Authorization": "Bearer wrong"})
+                self.assertEqual(resp_bad.status_code, 401, f"{method} {path} should reject wrong token")
+
+            ok_headers = {"Authorization": "Bearer super-secret-unit-token"}
+            self.assertEqual(self.client.post("/api/auth/verify", headers=ok_headers).status_code, 200)
+            self.assertEqual(self.client.get("/api/alerts/settings", headers=ok_headers).status_code, 200)
+            self.assertEqual(self.client.get("/api/alerts/history", headers=ok_headers).status_code, 200)
+
+    def test_system_clear_all(self) -> None:
+        from backend.database import SessionLocal, insert_event, record_alert_log, update_detection_settings
+        from backend.models import AlertLog, AlertSettings, Event, SystemSettings
+
+        db = SessionLocal()
+        try:
+            insert_event(db, {
+                "query": "clear_all_event_marker", "prediction": 1, "confidence": 0.9,
+                "verdict": "Suspicious", "source": "scanner",
+            })
+            record_alert_log(db, kind="test", status="sent", subject="Clear all test", recipients=["a@b.com"])
+            update_detection_settings(db, "random_forest", 0.72)
+            self.client.put("/api/alerts/smtp", json={
+                "smtp_enabled": True, "smtp_host": "smtp.gmail.com", "smtp_port": 587,
+                "smtp_encryption": "STARTTLS", "smtp_username": "u@example.com",
+                "smtp_password": "secret", "sender_email": "u@example.com", "recipients": ["r@example.com"],
+            })
+
+            res = self.client.post("/api/system/clear-all")
+            self.assertEqual(res.status_code, 200)
+            body = res.json()
+            self.assertEqual(body["status"], "ok")
+            self.assertGreaterEqual(body["cleared_events"], 1)
+            self.assertGreaterEqual(body["cleared_alert_logs"], 1)
+            self.assertTrue(body["smtp_reset"])
+            self.assertTrue(body["detection_settings_reset"])
+
+            db.expire_all()
+            self.assertEqual(db.query(Event).count(), 0)
+            self.assertEqual(db.query(AlertLog).count(), 0)
+            self.assertEqual(db.query(AlertSettings).count(), 0)
+            self.assertEqual(db.query(SystemSettings).count(), 0)
+
+            cfg = self.client.get("/api/settings/detection").json()
+            self.assertEqual(cfg["default_model_id"], "logistic_regression")
+            self.assertEqual(cfg["default_threshold"], 0.5)
+        finally:
+            db.close()
 
 
 if __name__ == "__main__":
