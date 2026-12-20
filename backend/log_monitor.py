@@ -9,8 +9,13 @@ from typing import Any
 from urllib.parse import quote, unquote_plus
 
 from backend.alerts import notify_detection
-from backend.database import SessionLocal, existing_log_lines, get_detection_settings, insert_event, now_utc_iso
-from ml.detect import detect
+from backend.database import (
+    SessionLocal, existing_log_lines, get_detection_settings, insert_events_bulk, now_utc_iso,
+)
+from ml.detect import detect_batch
+
+LOG_CHUNK_SIZE = 500
+POLL_INTERVAL_SECONDS = 0.5
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 LOGS_DIR = ROOT_DIR / "logs"
@@ -77,20 +82,32 @@ class LogMonitor:
             cfg = get_detection_settings(db)
             model_id = cfg["default_model_id"]
             threshold = cfg["default_threshold"]
+            parsed_items: list[tuple[str, dict[str, str]]] = []
             for line in unique:
                 if line in seen:
                     continue
                 parsed = parse_access_log_line(line)
                 if not parsed:
                     continue
-                res = detect(parsed["query"], threshold=threshold, model_id=model_id)
-                saved = insert_event(db, {**res, **parsed, "source": "log-monitor", "log_line": line})
-                if saved["prediction"] == 1:
-                    notify_detection(saved)
+                parsed_items.append((line, parsed))
                 seen.add(line)
+
+            for start in range(0, len(parsed_items), LOG_CHUNK_SIZE):
+                chunk = parsed_items[start : start + LOG_CHUNK_SIZE]
+                preds = detect_batch([p["query"] for _, p in chunk], threshold=threshold, model_id=model_id)
+                payloads = [
+                    {**res, **parsed, "source": "log-monitor", "log_line": line}
+                    for (line, parsed), res in zip(chunk, preds)
+                ]
+                saved_rows = insert_events_bulk(db, payloads, preview_limit=len(payloads))
+                threats = 0
+                for ev in saved_rows:
+                    if ev["prediction"] == 1:
+                        threats += 1
+                        notify_detection(ev)
                 with self._lock:
-                    self.lines_processed += 1
-                    self.threats_found += int(res["prediction"] == 1)
+                    self.lines_processed += len(saved_rows)
+                    self.threats_found += threats
 
     def _read_new_lines(self) -> list[str]:
         if not self.active_path.exists():
@@ -119,7 +136,7 @@ class LogMonitor:
                 self.last_error = None
             except Exception as exc:
                 self.last_error = str(exc)
-            self._stop_event.wait(1.5)
+            self._stop_event.wait(POLL_INTERVAL_SECONDS)
 
     def start(self, requested_path: str | None = None) -> dict[str, Any]:
         self.stop()

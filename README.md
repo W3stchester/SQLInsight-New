@@ -44,7 +44,7 @@ A full-stack security monitoring platform powered by a **100% Python backend** (
 ### 2. Query Scan
 - **Single Query Scanner:** Classifies one payload using the global model and threshold from **Model Lab**, shows obfuscation flags (`URL`, `comment`, `hex/CHAR`, `whitespace`), normalized text, XAI feature contributions, and **live side-by-side 5-model comparison**. Manual scans are recorded in SQLite only — they do not write synthetic lines into `logs/access.log`.
 - **CSV Batch Scan:** Supports files up to **200,000 rows / 100 MB** with 4 MB slice-streaming client validation, live progress bar and cancel button, vectorized `detect_batch()` inference, and chunked bulk inserts into SQLite.
-- **Access Log Monitor:** Threaded Apache/Nginx access log tailer plus pasted log-line analyzer (up to 100 lines per import) with duplicate-line deduplication against SQLite.
+- **Access Log Monitor:** Threaded inline Apache/Nginx access log tailer (`0.5s` poll, no line limit, vectorized `detect_batch()` + chunked bulk inserts) plus pasted log-line analyzer with no line cap and SQLite duplicate-line deduplication.
 
 ### 3. Model Lab
 - **Global Runtime Configuration:** Select the active ML/rule model and decision threshold (with one-click **`0.50`** and **Best-F1** presets) and persist them as the global default.

@@ -260,7 +260,7 @@ def monitor_stop() -> dict[str, Any]:
 
 @app.post("/api/monitor/analyze", dependencies=[Depends(require_admin)])
 def monitor_analyze(body: MonitorAnalyzeRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
-    raw_lines = [line.strip() for line in body.lines.splitlines() if line.strip()][:100]
+    raw_lines = [line.strip() for line in body.lines.splitlines() if line.strip()]
     if not raw_lines:
         raise HTTPException(status_code=400, detail="No log lines provided.")
 
@@ -277,23 +277,33 @@ def monitor_analyze(body: MonitorAnalyzeRequest, db: Session = Depends(get_db)) 
     model_id = cfg["default_model_id"]
     threshold = cfg["default_threshold"]
 
-    saved = [
-        insert_event(
-            db,
-            {**detect(p["query"], threshold=threshold, model_id=model_id), **p, "source": "log-import", "log_line": line},
-        )
-        for line, p in parsed_items
-    ]
-    for ev in saved:
-        if ev["prediction"] == 1:
-            notify_detection(ev)
+    processed = 0
+    attacks = 0
+    preview: list[dict[str, Any]] = []
+    for start in range(0, len(parsed_items), BATCH_CHUNK_SIZE):
+        chunk = parsed_items[start : start + BATCH_CHUNK_SIZE]
+        preds = detect_batch([p["query"] for _, p in chunk], threshold=threshold, model_id=model_id)
+        payloads = [
+            {**res, **parsed, "source": "log-import", "log_line": line}
+            for (line, parsed), res in zip(chunk, preds)
+        ]
+        saved_rows = insert_events_bulk(db, payloads, preview_limit=len(payloads))
+        processed += len(saved_rows)
+        for ev in saved_rows:
+            if ev["prediction"] == 1:
+                attacks += 1
+                notify_detection(ev)
+        if len(preview) < MAX_BATCH_PREVIEW:
+            preview.extend(saved_rows[: MAX_BATCH_PREVIEW - len(preview)])
+
     return {
-        "processed": len(saved),
+        "processed": processed,
         "skipped_duplicates": skipped_duplicates,
-        "attacks": sum(e["prediction"] == 1 for e in saved),
+        "attacks": attacks,
         "model_id": model_id,
         "threshold": threshold,
-        "results": saved,
+        "truncated": processed > len(preview),
+        "results": preview,
     }
 
 

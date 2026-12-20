@@ -97,6 +97,18 @@ class TestFastApiEndpoints(unittest.TestCase):
         self.assertEqual(dup_res.json()["processed"], 1)
         self.assertEqual(dup_res.json()["skipped_duplicates"], 2)
 
+        # Ensure no 100-line cap exists on log analysis
+        many_lines = "\n".join(
+            f'10.0.0.{(i % 250) + 1} - - [18/Dec/2026:12:00:03 +0000] "GET /item?q=item_{stamp}_{i} HTTP/1.1" 200 128 "-" "curl/8.0"'
+            for i in range(150)
+        )
+        many_res = self.client.post("/api/monitor/analyze", json={"lines": many_lines})
+        self.assertEqual(many_res.status_code, 200)
+        many_body = many_res.json()
+        self.assertEqual(many_body["processed"], 150)
+        self.assertTrue(many_body["truncated"])
+        self.assertEqual(len(many_body["results"]), 20)
+
         csv_res = self.client.get("/api/events/export?format=csv")
         self.assertEqual(csv_res.status_code, 200)
         self.assertIn("text/csv", csv_res.headers["content-type"])

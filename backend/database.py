@@ -423,12 +423,18 @@ def stream_events_json(
     yield "]}"
 
 
-def existing_log_lines(db: Session, lines: list[str]) -> set[str]:
-    """Return the subset of log lines already stored in SQLite."""
+def existing_log_lines(db: Session, lines: list[str], chunk_size: int = 500) -> set[str]:
+    """Return the subset of log lines already stored in SQLite (chunked for SQL variable limits)."""
     if not lines:
         return set()
-    rows = db.query(Event.log_line).filter(Event.log_line.in_(lines)).all()
-    return {str(r[0]) for r in rows if r[0]}
+    found: set[str] = set()
+    for start in range(0, len(lines), chunk_size):
+        chunk = lines[start : start + chunk_size]
+        rows = db.query(Event.log_line).filter(Event.log_line.in_(chunk)).all()
+        for r in rows:
+            if r[0]:
+                found.add(str(r[0]))
+    return found
 
 
 def clear_events(db: Session) -> int:

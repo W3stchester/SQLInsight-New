@@ -8,7 +8,7 @@ Python FastAPI + Uvicorn (backend/server.py -> backend/main.py, default 127.0.0.
   ├── backend/auth.py        ──► Optional constant-time ADMIN_TOKEN guard (Bearer / X-Admin-Token)
   ├── backend/schemas.py     ──► Pydantic request validation & OpenAPI (/docs)
   ├── ml/detect.py           ──► In-process scikit-learn (.joblib) inference, detect_batch() & XAI
-  ├── backend/log_monitor.py ──► Threaded Apache/Nginx access log tailer (dedup + global model/threshold)
+  ├── backend/log_monitor.py ──► Inline Apache/Nginx tailer (0.5s poll, unbounded, detect_batch + dedup)
   ├── backend/crypto.py      ──► Fernet authenticated encryption for SMTP secrets at rest
   ├── backend/alerts.py      ──► Background SMTP delivery, cooldown throttling, digest timer & audit log
   └── backend/database.py    ──► SQLAlchemy ORM (SQLite WAL), SQL stats, pagination & streaming export

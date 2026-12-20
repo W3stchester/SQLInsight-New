@@ -27,9 +27,9 @@ If `ADMIN_TOKEN` is left empty (default), all endpoints are open for local use. 
 | `POST` | `/api/scan` | Admin* | Classify one query (uses global model/threshold unless overridden), store in SQLite (without writing to `logs/access.log`), return XAI (+ optional 5-model comparison), and dispatch email alert rules |
 | `POST` | `/api/scan/batch` | Admin* | Parse CSV via `pandas` (`query`/`payload`/`input` or col 0, max **200,000 rows / 100 MB**), run vectorized `detect_batch()` in chunks, bulk-insert into SQLite, send one batch summary alert if suspicious rows exist |
 | `GET` | `/api/monitor/status` | Public | Threaded Apache/Nginx log tailer state |
-| `POST` | `/api/monitor/start` | Admin* | Start tailing `{ "log_path": "logs/access.log" }` using the global default model/threshold |
+| `POST` | `/api/monitor/start` | Admin* | Start inline tailing `{ "log_path": "logs/access.log" }` (0.5s poll, no line cap, vectorized batch inserts) using the global default model/threshold |
 | `POST` | `/api/monitor/stop` | Admin* | Stop tailing the active log file |
-| `POST` | `/api/monitor/analyze` | Admin* | Parse & classify pasted Apache/Nginx log lines (max 100), skipping lines already stored in SQLite |
+| `POST` | `/api/monitor/analyze` | Admin* | Parse & classify pasted Apache/Nginx log lines (no line cap; processed in vectorized chunks), skipping duplicates already in SQLite; returns `{ processed, skipped_duplicates, attacks, model_id, threshold, truncated, results }` |
 
 ## Events, Pagination, Stats, Streaming Export & System Reset
 

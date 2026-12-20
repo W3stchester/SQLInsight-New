@@ -166,12 +166,14 @@ export default function BatchAndLog({
 
   useEffect(() => {
     void refreshMonitor()
-    const id = window.setInterval(() => void refreshMonitor(), 5000)
+    const intervalMs = monitor?.running ? 1500 : 5000
+    const id = window.setInterval(() => void refreshMonitor(), intervalMs)
     return () => {
       window.clearInterval(id)
-      abortRef.current?.abort()
     }
-  }, [refreshMonitor])
+  }, [refreshMonitor, monitor?.running])
+
+  useEffect(() => () => abortRef.current?.abort(), [])
 
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
