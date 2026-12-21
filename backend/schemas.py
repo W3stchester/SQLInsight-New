@@ -60,3 +60,14 @@ class AlertNotificationsUpdateRequest(BaseModel):
 
 class AlertTestRequest(BaseModel):
     recipient: Optional[str] = None
+
+
+class EventReviewUpdateRequest(BaseModel):
+    ground_truth: Optional[int] = Field(default=None, ge=0, le=1)
+
+
+class ExternalEvalRequest(BaseModel):
+    csv: Optional[str] = None
+    bundled_id: Optional[str] = None
+    model_id: Optional[str] = None
+    threshold: Optional[float] = Field(default=None, ge=0.05, le=0.95)

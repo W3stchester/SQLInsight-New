@@ -7,6 +7,8 @@ import type {
   DetectionSettings,
   EventFilterParams,
   EventsResponse,
+  ExternalBenchmarkInfo,
+  ExternalEvalResponse,
   HealthResponse,
   ModelResponse,
   MonitorStatus,
@@ -71,6 +73,7 @@ function buildFilterParams(filter: EventFilterParams = {}, includePaging = true)
   if (filter.min_risk && filter.min_risk > 0) params.set('min_risk', String(filter.min_risk))
   if (filter.q && filter.q.trim()) params.set('q', filter.q.trim())
   if (filter.hours && filter.hours > 0) params.set('hours', String(filter.hours))
+  if (filter.review && filter.review !== 'all') params.set('review', filter.review)
   return params
 }
 
@@ -118,22 +121,126 @@ export function getEvents(filter: EventFilterParams = {}, signal?: AbortSignal):
   return getJson<EventsResponse>(`/api/events?${params.toString()}`, signal)
 }
 
-function buildExportUrl(format: 'csv' | 'json', filter: EventFilterParams = {}): string {
+export async function patchEventReview(
+  eventId: number,
+  groundTruth: 0 | 1 | null,
+): Promise<ScanEvent> {
+  const res = await fetch(`/api/events/${eventId}/review`, {
+    method: 'PATCH',
+    headers: buildHeaders({ 'Content-Type': 'application/json', Accept: 'application/json' }),
+    body: JSON.stringify({ ground_truth: groundTruth }),
+  })
+  if (!res.ok) throw new Error(await readError(res, 'Failed to update event review label'))
+  return (await res.json()) as ScanEvent
+}
+
+export const getExternalBenchmarks = (signal?: AbortSignal) =>
+  getJson<{ benchmarks: ExternalBenchmarkInfo[] }>('/api/model/external-benchmarks', signal)
+
+export async function evaluateExternalDatasetStream(
+  options: {
+    file?: File
+    bundled_id?: string
+    model_id?: string
+    threshold?: number
+    tz?: string
+  },
+  onProgress: (p: { done: number; total: number; tp: number; tn: number; fp: number; fn: number }) => void,
+  signal?: AbortSignal,
+): Promise<ExternalEvalResponse> {
+  const qs = new URLSearchParams()
+  if (options.bundled_id) qs.set('bundled_id', options.bundled_id)
+  if (options.model_id) qs.set('model_id', options.model_id)
+  if (typeof options.threshold === 'number') qs.set('threshold', String(options.threshold))
+  if (options.tz) qs.set('tz', options.tz)
+
+  const res = await fetch(`/api/model/evaluate-external?${qs.toString()}`, {
+    method: 'POST',
+    headers: buildHeaders({
+      Accept: 'application/x-ndjson',
+      ...(options.file ? { 'Content-Type': 'text/csv; charset=utf-8' } : {}),
+    }),
+    body: options.file ? options.file : undefined,
+    signal,
+  })
+  if (!res.ok) throw new Error(await readError(res, 'External dataset evaluation failed'))
+  if (!res.body) throw new Error('Streaming response is not supported by this browser.')
+
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let finalResult: ExternalEvalResponse | null = null
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() ?? ''
+    for (const raw of lines) {
+      const line = raw.trim()
+      if (!line) continue
+      const msg = JSON.parse(line) as {
+        type: 'progress' | 'result' | 'error'
+        done?: number
+        total?: number
+        tp?: number
+        tn?: number
+        fp?: number
+        fn?: number
+        data?: ExternalEvalResponse
+        detail?: string
+      }
+      if (msg.type === 'progress') {
+        onProgress({
+          done: msg.done ?? 0,
+          total: msg.total ?? 0,
+          tp: msg.tp ?? 0,
+          tn: msg.tn ?? 0,
+          fp: msg.fp ?? 0,
+          fn: msg.fn ?? 0,
+        })
+      } else if (msg.type === 'error') {
+        throw new Error(msg.detail || 'External dataset evaluation failed')
+      } else if (msg.type === 'result' && msg.data) {
+        finalResult = msg.data
+      }
+    }
+  }
+
+  const tail = buffer.trim()
+  if (tail) {
+    const msg = JSON.parse(tail) as { type: string; data?: ExternalEvalResponse; detail?: string }
+    if (msg.type === 'error') throw new Error(msg.detail || 'External dataset evaluation failed')
+    if (msg.type === 'result' && msg.data) finalResult = msg.data
+  }
+
+  if (!finalResult) throw new Error('Stream ended before evaluation results were received.')
+  return finalResult
+}
+
+function buildExportUrl(format: 'csv' | 'json', filter: EventFilterParams = {}, timeZone?: string): string {
   const params = buildFilterParams(filter, false)
   params.set('format', format)
+  if (timeZone) params.set('tz', timeZone)
   return `/api/events/export?${params.toString()}`
 }
 
-export async function downloadEventsExport(format: 'csv' | 'json', filter: EventFilterParams = {}): Promise<void> {
-  const res = await fetch(buildExportUrl(format, filter), {
+export async function downloadEventsExport(
+  format: 'csv' | 'json',
+  filter: EventFilterParams = {},
+  timeZone: string = 'Asia/Tehran',
+): Promise<void> {
+  const res = await fetch(buildExportUrl(format, filter, timeZone), {
     headers: buildHeaders({ Accept: format === 'csv' ? 'text/csv' : 'application/json' }),
   })
   if (!res.ok) throw new Error(await readError(res, `Failed to export ${format.toUpperCase()}`))
   const blob = await res.blob()
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
+  const suffix = timeZone === 'UTC' ? 'utc' : 'tehran'
   link.href = url
-  link.download = `sql-sniffer-events.${format}`
+  link.download = `sql-sniffer-events-${suffix}.${format}`
   document.body.appendChild(link)
   link.click()
   link.remove()

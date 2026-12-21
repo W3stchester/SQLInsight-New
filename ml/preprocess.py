@@ -19,9 +19,11 @@ import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.pipeline import FeatureUnion
 
-from ml.normalize import analyze_obfuscation, normalize_query
+from ml.normalize import analyze_obfuscation, has_unclosed_comment, is_high_noise_input, normalize_query
 
-SQL_TOKEN_PATTERN = r"\b\w+\b|[^\w\s]"
+# Keep SQL-significant punctuation as standalone tokens while excluding random
+# gibberish symbols ({, }, ^, ~, ?, &, |, $, etc.) that inflate false positives.
+SQL_TOKEN_PATTERN = r"\b\w+\b|['\"();=<>/*#,+-]"
 _SQL_TOKEN_RE = re.compile(SQL_TOKEN_PATTERN, re.UNICODE)
 
 SQL_KEYWORDS = (
@@ -62,6 +64,8 @@ STRUCTURAL_FEATURE_NAMES: list[str] = [
     "operator_cnt",
     "comma_cnt",
     "avg_word_len",
+    "has_unclosed_comment",
+    "is_high_noise",
 ]
 
 
@@ -152,6 +156,91 @@ def check_leakage(train_queries: list[str], test_queries: list[str]) -> dict[str
         "train_unique": len(train_keys),
         "test_unique": len(test_keys),
         "overlap_count": len(train_keys & test_keys),
+    }
+
+
+_SINGLE_QUOTED_LIT_RE = re.compile(r"'(?:''|[^'])*'")
+_DOUBLE_QUOTED_LIT_RE = re.compile(r'"(?:""|[^"])*"')
+_DIGIT_RUN_RE = re.compile(r"\d+")
+
+
+def template_skeleton(query: str) -> str:
+    """Collapse literal strings and numbers so structurally identical templates share one group."""
+    norm = normalize_query(query)
+    skel = _SINGLE_QUOTED_LIT_RE.sub("'<S>'", norm)
+    skel = _DOUBLE_QUOTED_LIT_RE.sub('"<S>"', skel)
+    skel = _DIGIT_RUN_RE.sub("<N>", skel)
+    return skel
+
+
+def compute_similarity_audit(
+    train_queries: list[str],
+    train_labels: np.ndarray,
+    test_queries: list[str],
+    test_labels: np.ndarray,
+    *,
+    thresholds: tuple[float, ...] = (0.99, 0.95, 0.90, 0.80),
+    chunk_size: int = 512,
+) -> dict[str, object]:
+    """Measure template-skeleton overlap and nearest-neighbor TF-IDF cosine similarity (test -> train)."""
+    # Template-skeleton overlap
+    tr_skels = {template_skeleton(q) for q in train_queries}
+    te_skels = [template_skeleton(q) for q in test_queries]
+    te_y = np.asarray(test_labels, dtype=int)
+
+    def _pct(num: int, den: int) -> float:
+        return round(100.0 * num / den, 2) if den > 0 else 0.0
+
+    mal_mask = te_y == 1
+    ben_mask = te_y == 0
+    skel_hit = np.asarray([s in tr_skels for s in te_skels], dtype=bool)
+
+    template_overlap = {
+        "all_count": int(skel_hit.sum()),
+        "all_total": int(len(te_skels)),
+        "all_pct": _pct(int(skel_hit.sum()), len(te_skels)),
+        "malicious_count": int(skel_hit[mal_mask].sum()),
+        "malicious_total": int(mal_mask.sum()),
+        "malicious_pct": _pct(int(skel_hit[mal_mask].sum()), int(mal_mask.sum())),
+        "benign_count": int(skel_hit[ben_mask].sum()),
+        "benign_total": int(ben_mask.sum()),
+        "benign_pct": _pct(int(skel_hit[ben_mask].sum()), int(ben_mask.sum())),
+    }
+
+    # Cosine similarity (word+char TF-IDF fit on train only)
+    vec = build_tfidf_vectorizer(min_df=2)
+    X_tr = vec.fit_transform(prepare_texts(train_queries, True))
+    X_te = vec.transform(prepare_texts(test_queries, True))
+    # Row-normalize for cosine similarity via dot product (FeatureUnion does not re-normalize)
+    from sklearn.preprocessing import normalize as sk_normalize
+
+    X_tr = sk_normalize(X_tr, norm="l2", axis=1, copy=False)
+    X_te = sk_normalize(X_te, norm="l2", axis=1, copy=False)
+    X_tr_T = X_tr.T.tocsr()
+
+    max_sims = np.zeros(X_te.shape[0], dtype=np.float32)
+    for start in range(0, X_te.shape[0], chunk_size):
+        end = min(X_te.shape[0], start + chunk_size)
+        sims = X_te[start:end].dot(X_tr_T)
+        max_sims[start:end] = np.asarray(sims.max(axis=1).toarray()).ravel()
+
+    cosine_rows = []
+    for th in thresholds:
+        hit = max_sims >= th
+        cosine_rows.append({
+            "threshold": th,
+            "all_pct": _pct(int(hit.sum()), len(max_sims)),
+            "all_count": int(hit.sum()),
+            "malicious_pct": _pct(int(hit[mal_mask].sum()), int(mal_mask.sum())),
+            "benign_pct": _pct(int(hit[ben_mask].sum()), int(ben_mask.sum())),
+        })
+
+    return {
+        "unique_train_templates": len(tr_skels),
+        "unique_test_templates": len(set(te_skels)),
+        "template_overlap": template_overlap,
+        "cosine_near_duplicates": cosine_rows,
+        "mean_max_cosine": round(float(max_sims.mean()), 4),
     }
 
 
@@ -249,6 +338,8 @@ def extract_structural_features(query: str) -> list[float]:
         float(operators),
         float(commas),
         avg_word_len,
+        1.0 if has_unclosed_comment(raw) else 0.0,
+        1.0 if is_high_noise_input(raw) else 0.0,
     ]
 
 

@@ -1,32 +1,83 @@
 // Small formatting helpers used across the dashboard.
 
-/** Relative time like "12s ago", "5m ago", "3h ago". */
-export function relativeTime(iso: string): string {
-  const then = new Date(iso).getTime()
-  if (Number.isNaN(then)) return ''
-  const diffMs = Date.now() - then
-  const sec = Math.max(0, Math.round(diffMs / 1000))
-  if (sec < 60) return `${sec}s ago`
-  const min = Math.round(sec / 60)
-  if (min < 60) return `${min}m ago`
-  const hr = Math.round(min / 60)
-  if (hr < 24) return `${hr}h ago`
-  const day = Math.round(hr / 24)
-  return `${day}d ago`
+export const DEFAULT_TIMEZONE = 'Asia/Tehran'
+
+export const TIMEZONE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'Asia/Tehran', label: 'Tehran' },
+  { value: 'UTC', label: 'UTC' },
+]
+
+export function isAllowedTimeZone(tz: string | null | undefined): tz is 'Asia/Tehran' | 'UTC' {
+  return tz === 'Asia/Tehran' || tz === 'UTC'
 }
 
-/** Absolute, locale-aware timestamp for tooltips. */
-export function absoluteTime(iso: string): string {
+export function getTimeZoneDisplayName(timeZone: string = DEFAULT_TIMEZONE): string {
+  return timeZone === 'UTC' ? 'UTC' : 'Tehran'
+}
+
+/** Real wall-clock timestamp formatted in the chosen timezone (Asia/Tehran or UTC). */
+export function formatTimestamp(iso: string, timeZone: string = DEFAULT_TIMEZONE, includeDate = true): string {
+  const safeTz = isAllowedTimeZone(timeZone) ? timeZone : DEFAULT_TIMEZONE
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  })
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: safeTz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).formatToParts(d)
+    const get = (t: string) => parts.find((p) => p.type === t)?.value ?? ''
+    const hh = get('hour') === '24' ? '00' : get('hour')
+    const time = `${hh}:${get('minute')}:${get('second')}`
+    return includeDate ? `${get('year')}-${get('month')}-${get('day')} ${time}` : time
+  } catch {
+    return d.toISOString().replace('T', ' ').slice(0, 19)
+  }
+}
+
+/** ISO-8601 timestamp string with explicit offset (+03:30 for Tehran, Z for UTC). */
+export function formatIsoInTimeZone(isoOrDate: string | Date, timeZone: string = DEFAULT_TIMEZONE): string {
+  const safeTz = isAllowedTimeZone(timeZone) ? timeZone : DEFAULT_TIMEZONE
+  const d = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate
+  if (Number.isNaN(d.getTime())) return String(isoOrDate)
+  if (safeTz === 'UTC') {
+    return d.toISOString().replace(/\.\d{3}Z$/, 'Z')
+  }
+  const base = formatTimestamp(d.toISOString(), 'Asia/Tehran', true).replace(' ', 'T')
+  return `${base}+03:30`
+}
+
+/** Short HH:mm bucket label in the selected timezone for timeline charts. */
+export function formatHourInTimeZone(iso: string, timeZone: string = DEFAULT_TIMEZONE): string {
+  const safeTz = isAllowedTimeZone(timeZone) ? timeZone : DEFAULT_TIMEZONE
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: safeTz,
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(d)
+    const get = (t: string) => parts.find((p) => p.type === t)?.value ?? ''
+    const hh = get('hour') === '24' ? '00' : get('hour')
+    return `${hh}:${get('minute')}`
+  } catch {
+    return iso.slice(11, 16)
+  }
+}
+
+/** Absolute, timezone-aware timestamp for tooltips and details. */
+export function absoluteTime(iso: string, timeZone: string = DEFAULT_TIMEZONE): string {
+  const safeTz = isAllowedTimeZone(timeZone) ? timeZone : DEFAULT_TIMEZONE
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return `${formatTimestamp(iso, safeTz, true)} (${getTimeZoneDisplayName(safeTz)})`
 }
 
 /** Compact number formatting, e.g. 117346 -> "117.3K". */

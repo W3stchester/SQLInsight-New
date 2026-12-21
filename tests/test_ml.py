@@ -24,6 +24,7 @@ from ml.preprocess import (  # noqa: E402
     deduplicate_dataset,
     extract_structural_features,
     prepare_texts,
+    template_skeleton,
 )
 
 
@@ -37,6 +38,23 @@ class TestNormalization(unittest.TestCase):
             normalize_query("UN/**/ION SE/**/LECT username FROM users"),
             "union select username from users",
         )
+        # Adjacent digits separated by an inline comment must join cleanly
+        self.assertEqual(
+            normalize_query("47/*I couldn't believe this movie*/19 = 8852"),
+            "4719 = 8852",
+        )
+        # Chained comments between digits
+        self.assertEqual(normalize_query("1/*a*/2/*b*/3"), "123")
+        # Distinct keyword + digit keeps a single space
+        self.assertEqual(normalize_query("OR/**/1"), "or 1")
+        # Unclosed /* must not strip remainder of payload to EOF
+        self.assertIn("select", normalize_query("abc/*unclosed select 1=1"))
+
+    def test_template_skeleton(self) -> None:
+        self.assertEqual(
+            template_skeleton("SELECT * FROM users WHERE id = 123 AND name = 'admin'"),
+            template_skeleton("SELECT * FROM users WHERE id = 999 AND name = 'guest'"),
+        )
 
     def test_hex_and_char_decoding(self) -> None:
         self.assertIn("admin", normalize_query("username = 0x61646d696e"))
@@ -48,6 +66,18 @@ class TestNormalization(unittest.TestCase):
         self.assertIn("inline_comment", flags)
         self.assertIn("hex_literal", flags)
         self.assertIn("mixed_case", flags)
+
+    def test_unclosed_comment_and_high_noise_flags(self) -> None:
+        from ml.normalize import has_unclosed_comment, is_high_noise_input
+
+        self.assertTrue(has_unclosed_comment("abc/*unclosed"))
+        self.assertFalse(has_unclosed_comment("abc/*closed*/def"))
+        self.assertIn("unclosed_comment", analyze_obfuscation("abc/*unclosed"))
+
+        noisy = "a$b%c^d&e*f(g)h?i<j>k{l}m[n]o~p`q\\r|s;t:u!v@w#x-y+z=0?1%2^3&4*5~6{7}8[9]"
+        self.assertTrue(is_high_noise_input(noisy))
+        self.assertIn("high_noise", analyze_obfuscation(noisy))
+        self.assertFalse(is_high_noise_input("normal search query"))
 
 
 class TestPreprocessingAndLeakage(unittest.TestCase):
@@ -78,9 +108,14 @@ class TestPreprocessingAndLeakage(unittest.TestCase):
         self.assertEqual(X.shape[0], 2)
         self.assertGreater(X.shape[1], 10)
 
-        struct = extract_structural_features("UNION SELECT 1,2,3--")
+        self.assertEqual(len(STRUCTURAL_FEATURE_NAMES), 24)
+        self.assertIn("has_unclosed_comment", STRUCTURAL_FEATURE_NAMES)
+        self.assertIn("is_high_noise", STRUCTURAL_FEATURE_NAMES)
+
+        struct = extract_structural_features("UNION SELECT/*open 1,2,3--")
         self.assertEqual(len(struct), len(STRUCTURAL_FEATURE_NAMES))
         self.assertEqual(struct[STRUCTURAL_FEATURE_NAMES.index("has_union_select")], 1.0)
+        self.assertEqual(struct[STRUCTURAL_FEATURE_NAMES.index("has_unclosed_comment")], 1.0)
 
     def test_benchmarks_expanded(self) -> None:
         self.assertGreaterEqual(len(OBFUSCATION_BENCHMARK), 120)

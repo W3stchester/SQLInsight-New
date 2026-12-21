@@ -50,7 +50,20 @@ export interface ScanEvent {
   source: string | null
   user_agent?: string | null
   log_line?: string | null
+  ground_truth?: 0 | 1 | null
+  outcome?: 'TP' | 'TN' | 'FP' | 'FN' | null
 }
+
+export type ReviewFilter =
+  | 'all'
+  | 'unreviewed'
+  | 'reviewed'
+  | 'normal'
+  | 'suspicious'
+  | 'tp'
+  | 'tn'
+  | 'fp'
+  | 'fn'
 
 export interface EventFilterParams {
   page?: number
@@ -61,6 +74,7 @@ export interface EventFilterParams {
   min_risk?: number
   q?: string
   hours?: number
+  review?: ReviewFilter
 }
 
 export interface EventsResponse {
@@ -72,6 +86,19 @@ export interface EventsResponse {
   truncated?: boolean
 }
 
+export interface ConfusionSummary {
+  labeled_count: number
+  tp: number
+  tn: number
+  fp: number
+  fn: number
+  accuracy: number | null
+  precision: number | null
+  recall: number | null
+  f1: number | null
+  fpr: number | null
+}
+
 export interface BatchScanResponse {
   total: number
   attacks: number
@@ -81,6 +108,7 @@ export interface BatchScanResponse {
   elapsed_ms: number
   model_id?: string
   threshold?: number
+  confusion?: ConfusionSummary | null
   truncated?: boolean
   results: ScanEvent[]
 }
@@ -185,6 +213,127 @@ export interface OodModelRow {
   confusion_matrix: ConfusionMatrix
 }
 
+export interface SimilarityAudit {
+  unique_train_templates: number
+  unique_test_templates: number
+  mean_max_cosine: number
+  template_overlap: {
+    all_count: number
+    all_total: number
+    all_pct: number
+    malicious_count: number
+    malicious_total: number
+    malicious_pct: number
+    benign_count: number
+    benign_total: number
+    benign_pct: number
+  }
+  cosine_near_duplicates: Array<{
+    threshold: number
+    all_pct: number
+    all_count: number
+    malicious_pct: number
+    benign_pct: number
+  }>
+}
+
+export interface GroupShuffleRow {
+  id: string
+  name: string
+  accuracy: number
+  precision: number
+  recall: number
+  f1: number
+  fpr: number
+  roc_auc: number
+  pr_auc: number
+  confusion_matrix: ConfusionMatrix
+}
+
+export interface GroupEvaluation {
+  grouping_method: string
+  unique_groups: number
+  group_shuffle_train_size: number
+  group_shuffle_test_size: number
+  group_shuffle_overlap: number
+  shuffle_split: GroupShuffleRow[]
+  group_kfold: Record<string, CvModelSummary>
+}
+
+export interface ExternalBenchmarkInfo {
+  id: string
+  name: string
+  filename: string
+  license: string
+  doi: string
+  source_url: string
+  description: string
+  rows: number
+  positives: number
+  negatives: number
+  overlap_with_train: number
+  overlap_pct: number
+}
+
+export interface ExternalEvalErrorSample {
+  query: string
+  normalized_query: string
+  confidence: number
+  category: string | null
+}
+
+export interface ExternalEvalProgress {
+  done: number
+  total: number
+  tp: number
+  tn: number
+  fp: number
+  fn: number
+}
+
+export interface ExternalEvalResponse {
+  timezone?: string
+  exported_at?: string
+  dataset: {
+    id: string
+    name: string
+    license: string | null
+    doi: string | null
+    source_url: string | null
+    description: string
+  }
+  model_id: string
+  threshold: number
+  total: number
+  positives: number
+  negatives: number
+  overlap_with_train: number
+  overlap_pct: number
+  elapsed_ms: number
+  avg_latency_ms: number
+  tp: number
+  tn: number
+  fp: number
+  fn: number
+  accuracy: number
+  precision: number
+  recall: number
+  f1: number
+  fpr: number
+  roc_auc: number
+  pr_auc: number
+  by_category: Array<{
+    category: string
+    total: number
+    correct: number
+    positives: number
+    negatives: number
+    accuracy: number
+  }>
+  sample_fp: ExternalEvalErrorSample[]
+  sample_fn: ExternalEvalErrorSample[]
+}
+
 export interface ModelResponse {
   generated_at?: string
   python_version?: string
@@ -252,6 +401,8 @@ export interface ModelResponse {
   }
   comparison?: ModelComparisonRow[]
   cross_validation?: Record<string, CvModelSummary>
+  similarity_audit?: SimilarityAudit
+  group_evaluation?: GroupEvaluation
   threshold_tuning?: ThresholdRow[]
   recommended_threshold?: ThresholdRow
   high_recall_threshold?: ThresholdRow
@@ -280,6 +431,20 @@ export interface ByType {
   count: number
 }
 
+export interface ReviewMetrics {
+  unreviewed: number
+  reviewed: number
+  tp: number
+  tn: number
+  fp: number
+  fn: number
+  accuracy: number | null
+  precision: number | null
+  recall: number | null
+  f1: number | null
+  fpr: number | null
+}
+
 export interface StatsResponse {
   totals: {
     requests: number
@@ -287,6 +452,7 @@ export interface StatsResponse {
     normal: number
     attack_rate: number
   }
+  review_metrics?: ReviewMetrics
   last_24h: { attacks: number }
   timeseries: TimeseriesBucket[]
   by_type: ByType[]

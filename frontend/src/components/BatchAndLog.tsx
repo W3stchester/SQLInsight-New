@@ -3,135 +3,21 @@ import {
   AlertCircle, CheckCircle2, FileSpreadsheet, FileText, Loader2, Play, Square, Upload, X,
 } from 'lucide-react'
 import { getMonitorStatus, postBatchScan, postMonitorAnalyze, postMonitorStart, postMonitorStop } from '../lib/api'
+import { computeConfusionSummary, parseAndValidateCsvFile, toCsvChunk, type ParsedCsv } from '../lib/csv'
 import type { BatchScanResponse, DetectionSettings, MonitorStatus, ScanEvent } from '../types'
+import EvaluationProgress from './EvaluationProgress'
 import { Card, SectionHeader, VerdictBadge } from './ui'
 
 const MAX_CSV_ROWS = 200_000
 const MAX_CSV_BYTES = 100 * 1024 * 1024 // 100 MB
-const READ_SLICE_BYTES = 4 * 1024 * 1024 // 4 MB chunks to keep UI responsive
 const CHUNK_SIZE = 1000
 const PREVIEW_LIMIT = 20
-const KNOWN_HEADERS = ['query', 'payload', 'input']
 
 const SAMPLE_LOG = [
   '45.83.91.10 - - [18/Dec/2026:12:00:01 +0000] "GET /search?q=admin%27%20OR%20%271%27%3D%271%27-- HTTP/1.1" 200 512 "-" "sqlmap/1.7"',
   '192.168.1.14 - - [18/Dec/2026:12:00:04 +0000] "GET /products?q=blue%20running%20shoes HTTP/1.1" 200 1024 "-" "Mozilla/5.0"',
   '91.214.124.2 - - [18/Dec/2026:12:00:08 +0000] "GET /login?user=1%27%20UNION%20SELECT%20password%20FROM%20users-- HTTP/1.1" 200 256 "-" "curl/8.4.0"',
 ].join('\n')
-
-interface ParsedCsv {
-  queries: string[]
-  columnLabel: string
-  error: string | null
-}
-
-/** Stream-parse RFC 4180 CSV in 4 MB slices, keeping only the target column in memory. */
-async function parseAndValidateCsvFile(file: File): Promise<ParsedCsv> {
-  const queries: string[] = []
-  let row: string[] = []
-  let field = ''
-  let inQuotes = false
-  let headerChecked = false
-  let hasHeader = false
-  let headerName = ''
-  let colIdx = 0
-  let columnLabel = 'first column (no header)'
-  let rowNum = 0
-  let sawCR = false
-
-  const handleRow = (cells: string[]): string | null => {
-    if (!cells.some((c) => c.trim().length > 0)) return null
-    rowNum++
-    if (!headerChecked) {
-      headerChecked = true
-      const lower = cells.map((c) => c.trim().toLowerCase())
-      const found = lower.findIndex((c) => KNOWN_HEADERS.includes(c))
-      if (found >= 0) {
-        hasHeader = true
-        colIdx = found
-        headerName = cells[found].trim()
-        columnLabel = `column "${headerName}"`
-        return null
-      }
-    }
-    const value = (cells[colIdx] ?? '').trim()
-    if (!value) return null
-    if (queries.length >= MAX_CSV_ROWS) {
-      return `CSV exceeds the limit of ${MAX_CSV_ROWS.toLocaleString()} rows. Please split the file.`
-    }
-    queries.push(value)
-    return null
-  }
-
-  for (let offset = 0; offset < file.size; offset += READ_SLICE_BYTES) {
-    let chunk = await file.slice(offset, Math.min(offset + READ_SLICE_BYTES, file.size)).text()
-    if (offset === 0) chunk = chunk.replace(/^\uFEFF/, '')
-
-    for (let i = 0; i < chunk.length; i++) {
-      const ch = chunk[i]
-      if (sawCR) {
-        sawCR = false
-        if (ch === '\n') continue
-      }
-      if (inQuotes) {
-        if (ch === '"') {
-          if (i + 1 < chunk.length && chunk[i + 1] === '"') {
-            field += '"'
-            i++
-          } else {
-            inQuotes = false
-          }
-        } else {
-          field += ch
-        }
-      } else if (ch === '"') {
-        if (field.trim().length > 0) {
-          return { queries: [], columnLabel, error: `Malformed quote on row ${rowNum + 1}. Wrap the whole field in double quotes.` }
-        }
-        inQuotes = true
-      } else if (ch === ',') {
-        row.push(field)
-        field = ''
-      } else if (ch === '\n' || ch === '\r') {
-        if (ch === '\r') sawCR = true
-        row.push(field)
-        field = ''
-        const err = handleRow(row)
-        row = []
-        if (err) return { queries: [], columnLabel, error: err }
-      } else {
-        field += ch
-      }
-    }
-    // Yield between slices so large files keep the UI responsive
-    if (offset + READ_SLICE_BYTES < file.size) {
-      await new Promise((resolve) => window.setTimeout(resolve, 0))
-    }
-  }
-
-  if (inQuotes) {
-    return { queries: [], columnLabel, error: `Unclosed quote detected starting at row ${rowNum + 1}.` }
-  }
-  row.push(field)
-  const finalErr = handleRow(row)
-  if (finalErr) return { queries: [], columnLabel, error: finalErr }
-
-  if (!headerChecked) {
-    return { queries: [], columnLabel: '', error: 'The selected CSV file is empty.' }
-  }
-  if (hasHeader && queries.length === 0) {
-    return { queries: [], columnLabel, error: `Header "${headerName}" found, but there are no query rows below it.` }
-  }
-  if (queries.length === 0) {
-    return { queries: [], columnLabel, error: `No non-empty queries found in ${columnLabel}.` }
-  }
-  return { queries, columnLabel, error: null }
-}
-
-function toCsvChunk(queries: string[]): string {
-  const escaped = queries.map((q) => `"${q.replace(/"/g, '""')}"`)
-  return ['query', ...escaped].join('\n')
-}
 
 export default function BatchAndLog({
   detectionSettings = null,
@@ -147,7 +33,7 @@ export default function BatchAndLog({
   const [validating, setValidating] = useState(false)
   const [parsed, setParsed] = useState<ParsedCsv | null>(null)
   const [batchLoading, setBatchLoading] = useState(false)
-  const [progress, setProgress] = useState({ done: 0, total: 0 })
+  const [progress, setProgress] = useState({ done: 0, total: 0, tp: 0, tn: 0, fp: 0, fn: 0 })
   const [cancelled, setCancelled] = useState(false)
   const [batchError, setBatchError] = useState<string | null>(null)
   const [batchResult, setBatchResult] = useState<BatchScanResponse | null>(null)
@@ -184,7 +70,7 @@ export default function BatchAndLog({
     setBatchResult(null)
     setBatchError(null)
     setCancelled(false)
-    setProgress({ done: 0, total: 0 })
+    setProgress({ done: 0, total: 0, tp: 0, tn: 0, fp: 0, fn: 0 })
 
     if (!file.name.toLowerCase().endsWith('.csv') && file.type && !file.type.includes('csv')) {
       setParsed(null)
@@ -205,7 +91,7 @@ export default function BatchAndLog({
     setValidating(true)
     setParsed(null)
     try {
-      const result = await parseAndValidateCsvFile(file)
+      const result = await parseAndValidateCsvFile(file, { maxRows: MAX_CSV_ROWS })
       setParsed(result)
       setBatchError(result.error)
     } catch (err) {
@@ -231,12 +117,16 @@ export default function BatchAndLog({
     setBatchError(null)
     setCancelled(false)
     setBatchResult(null)
-    setProgress({ done: 0, total })
+    setProgress({ done: 0, total, tp: 0, tn: 0, fp: 0, fn: 0 })
 
     let preview: ScanEvent[] = []
     let done = 0
     let attacks = 0
     let latSum = 0
+    let tp = 0
+    let tn = 0
+    let fp = 0
+    let fn = 0
     const t0 = performance.now()
     let lastRefresh = t0
     let didCancel = false
@@ -248,14 +138,20 @@ export default function BatchAndLog({
           break
         }
         const chunk = allQueries.slice(i, i + CHUNK_SIZE)
-        const res = await postBatchScan(toCsvChunk(chunk), controller.signal)
+        const chunkLabels = parsed.labels ? parsed.labels.slice(i, i + CHUNK_SIZE) : null
+        const res = await postBatchScan(toCsvChunk(chunk, chunkLabels), controller.signal)
         done += res.total
         attacks += res.attacks
         latSum += res.avg_latency_ms * res.total
-        // Keep only the latest preview rows in memory so large scans never slow down the UI
+        if (res.confusion) {
+          tp += res.confusion.tp
+          tn += res.confusion.tn
+          fp += res.confusion.fp
+          fn += res.confusion.fn
+        }
         preview = preview.concat(res.results).slice(-PREVIEW_LIMIT)
 
-        setProgress({ done, total })
+        setProgress({ done, total, tp, tn, fp, fn })
         setBatchResult({
           total: done,
           attacks,
@@ -263,6 +159,7 @@ export default function BatchAndLog({
           attack_rate: done ? Number(((100 * attacks) / done).toFixed(1)) : 0,
           avg_latency_ms: done ? Number((latSum / done).toFixed(3)) : 0,
           elapsed_ms: Math.round(performance.now() - t0),
+          confusion: computeConfusionSummary(tp, tn, fp, fn),
           truncated: done > preview.length,
           results: preview,
         })
@@ -324,7 +221,6 @@ export default function BatchAndLog({
     }
   }
 
-  const pct = progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0
   const canScan = !!parsed && !parsed.error && parsed.queries.length > 0 && !batchLoading && !validating
 
   const activeModelName =
@@ -335,7 +231,7 @@ export default function BatchAndLog({
 
   return (
     <section id="batch" className="scroll-mt-20 grid grid-cols-1 gap-4 lg:grid-cols-2">
-      {/* CSV Batch Scan with pre-validation, progress bar & cancel */}
+      {/* CSV Batch Scan with pre-validation, shared progress bar & cancel */}
       <Card className="p-5">
         <SectionHeader
           eyebrow={`Bulk upload - ${activeModelName} (t=${activeThreshold})`}
@@ -377,7 +273,6 @@ export default function BatchAndLog({
           )}
         </div>
 
-        {/* Pre-scan validation feedback */}
         {parsed && !parsed.error && !batchLoading && !batchResult && (
           <div className="mt-3 flex items-center gap-2 rounded-md border border-[rgba(16,185,129,0.28)] bg-emerald-500/10 px-3 py-2 text-[12px] text-emerald-300">
             <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
@@ -392,25 +287,16 @@ export default function BatchAndLog({
           </div>
         )}
 
-        {/* Progress bar (shown while running or after cancel/completion with progress) */}
         {(batchLoading || cancelled) && progress.total > 0 && (
-          <div className="mt-3 rounded-md border border-[rgba(148,163,184,0.14)] bg-[#0c1017] p-3">
-            <div className="mb-1.5 flex items-center justify-between gap-2 text-[11.5px]">
-              <span className="inline-flex items-center gap-1.5 font-medium text-[#cbd5e1]">
-                {batchLoading && <Loader2 className="h-3.5 w-3.5 animate-spin text-[#38bdf8]" />}
-                {cancelled
-                  ? `Cancelled after ${progress.done.toLocaleString()} / ${progress.total.toLocaleString()} rows`
-                  : `Scanning ${progress.done.toLocaleString()} / ${progress.total.toLocaleString()} rows…`}
-              </span>
-              <span className="font-mono font-semibold tabular-nums text-[#7dd3fc]">{pct}%</span>
-            </div>
-            <div className="h-2 w-full overflow-hidden rounded-sm bg-slate-400/15" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-              <div
-                className={`h-full rounded-sm transition-all duration-200 ${cancelled ? 'bg-amber-400' : 'bg-[#3b82f6]'}`}
-                style={{ width: `${pct}%` }}
-              />
-            </div>
-          </div>
+          <EvaluationProgress
+            className="mt-3"
+            done={progress.done}
+            total={progress.total}
+            busy={batchLoading}
+            cancelled={cancelled}
+            label={cancelled ? `Cancelled after ${progress.done.toLocaleString()} rows` : 'Scanning CSV rows…'}
+            confusion={parsed?.hasLabelCol ? progress : null}
+          />
         )}
 
         {batchResult ? (
@@ -421,6 +307,26 @@ export default function BatchAndLog({
               <MiniStat label="Normal" value={batchResult.normal.toLocaleString()} tone="good" />
               <MiniStat label="Avg ms" value={batchResult.avg_latency_ms.toFixed(2)} />
             </div>
+            {batchResult.confusion && (
+              <div className="rounded-md border border-[rgba(148,163,184,0.16)] bg-[#0c1017] p-2.5">
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8b95a7]">
+                  <span className="font-semibold text-[#cbd5e1]">
+                    Labeled CSV Confusion ({batchResult.confusion.labeled_count.toLocaleString()} rows)
+                  </span>
+                  <span className="font-mono text-[#7dd3fc]">
+                    {batchResult.confusion.f1 !== null ? `F1 ${batchResult.confusion.f1.toFixed(1)}%` : ''}
+                    {batchResult.confusion.precision !== null ? ` · P ${batchResult.confusion.precision.toFixed(1)}%` : ''}
+                    {batchResult.confusion.recall !== null ? ` · R ${batchResult.confusion.recall.toFixed(1)}%` : ''}
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-2 text-center">
+                  <MiniStat label="TP" value={batchResult.confusion.tp.toLocaleString()} tone="good" />
+                  <MiniStat label="TN" value={batchResult.confusion.tn.toLocaleString()} tone="good" />
+                  <MiniStat label="FP" value={batchResult.confusion.fp.toLocaleString()} tone="bad" />
+                  <MiniStat label="FN" value={batchResult.confusion.fn.toLocaleString()} tone="bad" />
+                </div>
+              </div>
+            )}
             {batchResult.total > 8 && (
               <div className="text-[11px] text-[#8b95a7]">
                 Previewing latest {Math.min(8, batchResult.results.length)} of {batchResult.total.toLocaleString()} scanned rows. KPIs include all rows.

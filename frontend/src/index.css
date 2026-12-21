@@ -71,6 +71,15 @@ body {
   background: rgba(148, 163, 184, 0.48);
 }
 
+/* Scrollable containers with hidden scrollbar */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Smooth scrolling for in-page nav anchors, with offset for sticky topbar */
 html {
   scroll-behavior: smooth;

@@ -7,6 +7,8 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { formatHourInTimeZone, getTimeZoneDisplayName } from '../lib/format'
+import { useTimeZone } from '../lib/timezone'
 import type { TimeseriesBucket } from '../types'
 import { Card, SectionHeader, Skeleton } from './ui'
 
@@ -53,11 +55,19 @@ export default function ThreatTimeline({
 }: {
   timeseries: TimeseriesBucket[] | null
 }) {
+  const { timeZone } = useTimeZone()
+  const chartData = timeseries
+    ? timeseries.map((t) => ({
+        ...t,
+        localHour: formatHourInTimeZone(t.bucket, timeZone),
+      }))
+    : null
+
   return (
     <section id="timeline" className="h-full scroll-mt-20">
       <Card className="flex h-full flex-col p-5">
         <SectionHeader
-          eyebrow="Last 24 hours"
+          eyebrow={`Last 24 hours - ${getTimeZoneDisplayName(timeZone)}`}
           title="Threat Timeline"
           subtitle="Hourly volume of flagged attacks versus normal traffic."
           right={
@@ -74,13 +84,13 @@ export default function ThreatTimeline({
           }
         />
 
-        {!timeseries ? (
+        {!chartData ? (
           <Skeleton className="h-64 w-full" />
         ) : (
           <div className="h-64 w-full flex-1">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart
-                data={timeseries}
+                data={chartData}
                 margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
               >
                 <defs>
@@ -99,7 +109,7 @@ export default function ThreatTimeline({
                   vertical={false}
                 />
                 <XAxis
-                  dataKey="hour"
+                  dataKey="localHour"
                   tick={{ fill: '#647084', fontSize: 10, fontFamily: 'JetBrains Mono' }}
                   tickLine={false}
                   axisLine={{ stroke: 'rgba(148, 163, 184, 0.13)' }}

@@ -4,6 +4,7 @@ import {
   Bell,
   Check,
   Cpu,
+  Globe,
   LayoutDashboard,
   Loader2,
   Lock,
@@ -14,6 +15,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { TIMEZONE_OPTIONS } from '../lib/format'
+import { useTimeZone } from '../lib/timezone'
 import type { ClearAllResponse, HealthResponse } from '../types'
 import { ConfirmModal } from './ui'
 
@@ -48,6 +51,7 @@ export default function Navbar({
   onLockOrUnlock?: () => void
 }) {
   const online = !!health && health.status === 'ok' && !healthError
+  const { timeZone, setTimeZone } = useTimeZone()
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [clearState, setClearState] = useState<ClearState>('idle')
   const [clearErr, setClearErr] = useState<string | null>(null)
@@ -132,8 +136,24 @@ export default function Navbar({
           </div>
         </div>
 
-        {/* Topbar actions: optional Admin Lock + global Clear All */}
+        {/* Topbar actions: Timezone + optional Admin Lock + global Clear All */}
         <div className="flex shrink-0 items-center gap-2">
+          <div className="hidden items-center gap-1.5 rounded-md border border-[rgba(148,163,184,0.2)] bg-[#141923] px-2 sm:flex">
+            <Globe className="h-3.5 w-3.5 shrink-0 text-[#8b95a7]" />
+            <select
+              aria-label="Display timezone"
+              title="Timestamp display timezone"
+              value={timeZone}
+              onChange={(e) => setTimeZone(e.target.value)}
+              className="h-[32px] bg-transparent pr-1 text-[11.5px] font-medium text-[#cbd5e1] outline-none"
+            >
+              {TIMEZONE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value} className="bg-[#0e121a] text-[#f1f5f9]">
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
           {authRequired && onLockOrUnlock && (
             <button
               type="button"

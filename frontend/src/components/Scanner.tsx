@@ -4,7 +4,8 @@ import {
 } from 'lucide-react'
 import { postScan } from '../lib/api'
 import type { DetectionSettings, FeatureContribution, ModelComparisonVerdict, ScanEvent } from '../types'
-import { absoluteTime, clamp } from '../lib/format'
+import { absoluteTime, clamp, formatTimestamp } from '../lib/format'
+import { useTimeZone } from '../lib/timezone'
 import { VerdictBadge } from './ui'
 
 const EXAMPLES = [
@@ -151,7 +152,7 @@ export function PayloadBoxes({ event, rawLabel = 'Inspected payload' }: { event:
             </div>
           )}
         </div>
-        <code className="block break-all font-mono text-[12.5px] text-[#cbd5e1]">{event.query}</code>
+        <code className="no-scrollbar block max-h-40 overflow-auto break-all font-mono text-[12.5px] text-[#cbd5e1]">{event.query}</code>
       </div>
 
       {normChanged && (
@@ -159,7 +160,7 @@ export function PayloadBoxes({ event, rawLabel = 'Inspected payload' }: { event:
           <div className="mb-0.5 text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[#7dd3fc]">
             Normalized input (used by model)
           </div>
-          <code className="block break-all font-mono text-[12px] text-[#e0f2fe]">{event.normalized_query}</code>
+          <code className="no-scrollbar block max-h-40 overflow-auto break-all font-mono text-[12px] text-[#e0f2fe]">{event.normalized_query}</code>
         </div>
       )}
     </div>
@@ -248,6 +249,7 @@ function LiveModelComparison({ items, activeModelId, threshold }: { items: Model
 }
 
 function ResultCard({ event, modelLabel }: { event: ScanEvent; modelLabel: string }) {
+  const { timeZone } = useTimeZone()
   const isThreat = event.verdict === 'Suspicious'
   const pct = clamp(event.confidence * 100)
   const activeLabel = modelLabel || event.model_id || 'Logistic Regression'
@@ -302,7 +304,9 @@ function ResultCard({ event, modelLabel }: { event: ScanEvent; modelLabel: strin
 
       <div className="mt-3 flex flex-wrap items-center gap-x-4 text-[12px] text-[#8b95a7]">
         {event.method && event.path && <span className="font-mono text-[#cbd5e1]">{event.method} {event.path}</span>}
-        <span title={absoluteTime(event.ts)} className="ml-auto text-[#647084]">Saved to SQLite - just now</span>
+        <span title={absoluteTime(event.ts, timeZone)} className="ml-auto font-mono text-[#647084]">
+          Saved to SQLite - {formatTimestamp(event.ts, timeZone)}
+        </span>
       </div>
     </div>
   )

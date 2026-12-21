@@ -142,7 +142,8 @@ class TestFastApiEndpoints(unittest.TestCase):
         import csv
         import io
         from ml.detect import detect, detect_batch
-        from backend.main import MAX_BATCH_BYTES, MAX_BATCH_ROWS, MAX_BATCH_PREVIEW, MAX_PAGE_SIZE, _parse_csv_queries
+        from backend.csv_utils import MAX_BATCH_BYTES, MAX_BATCH_ROWS, MAX_BATCH_PREVIEW, parse_csv_rows
+        from backend.routers.events import MAX_PAGE_SIZE
         from backend.database import SessionLocal
         from backend.models import Event
 
@@ -162,7 +163,7 @@ class TestFastApiEndpoints(unittest.TestCase):
         # Row-limit guard works with custom smaller max_rows
         from fastapi import HTTPException
         with self.assertRaises(HTTPException) as ctx:
-            _parse_csv_queries("query\na\nb\nc", max_rows=2)
+            parse_csv_rows("query\na\nb\nc", max_rows=2)
         self.assertEqual(ctx.exception.status_code, 400)
         self.assertIn("2", ctx.exception.detail)
 
@@ -552,6 +553,8 @@ class TestFastApiEndpoints(unittest.TestCase):
                 ("GET", "/api/alerts/settings"),
                 ("GET", "/api/alerts/history"),
                 ("GET", "/api/events/export?format=csv"),
+                ("PATCH", "/api/events/1/review"),
+                ("POST", "/api/model/evaluate-external"),
                 ("POST", "/api/reset"),
                 ("POST", "/api/system/clear-all"),
                 ("POST", "/api/auth/verify"),
@@ -603,6 +606,209 @@ class TestFastApiEndpoints(unittest.TestCase):
             self.assertEqual(cfg["default_model_id"], "logistic_regression")
             self.assertEqual(cfg["default_threshold"], 0.5)
         finally:
+            db.close()
+
+    def test_review_labels_confusion_metrics_and_filters(self) -> None:
+        from backend.database import SessionLocal
+        from backend.models import Event
+
+        marker = "unit_review_marker_99"
+        db = SessionLocal()
+        try:
+            # Labeled CSV batch scan persists ground_truth and returns confusion summary
+            labeled_csv = (
+                "query,label\n"
+                f"\"{marker}_atk' OR '1'='1--\",1\n"
+                f"\"{marker}_benign blue running shoes\",0\n"
+            )
+            batch_res = self.client.post("/api/scan/batch", json={"csv": labeled_csv})
+            self.assertEqual(batch_res.status_code, 200)
+            batch_body = batch_res.json()
+            self.assertIsNotNone(batch_body["confusion"])
+            self.assertEqual(batch_body["confusion"]["labeled_count"], 2)
+            self.assertEqual(batch_body["confusion"]["tp"], 1)
+            self.assertEqual(batch_body["confusion"]["tn"], 1)
+
+            # Query filtered stats & events for marker
+            ev_list = self.client.get(f"/api/events?q={marker}").json()["events"]
+            self.assertEqual(len(ev_list), 2)
+            atk_ev = next(e for e in ev_list if "atk" in e["query"])
+            ben_ev = next(e for e in ev_list if "benign" in e["query"])
+            self.assertEqual(atk_ev["ground_truth"], 1)
+            self.assertEqual(atk_ev["outcome"], "TP")
+            self.assertEqual(ben_ev["ground_truth"], 0)
+            self.assertEqual(ben_ev["outcome"], "TN")
+
+            # Filter by outcome
+            tp_rows = self.client.get(f"/api/events?q={marker}&review=tp").json()["events"]
+            self.assertEqual(len(tp_rows), 1)
+            self.assertEqual(tp_rows[0]["id"], atk_ev["id"])
+
+            # Patch review label -> FN / FP / unreviewed transitions
+            r_fn = self.client.patch(f"/api/events/{ben_ev['id']}/review", json={"ground_truth": 1})
+            self.assertEqual(r_fn.status_code, 200)
+            self.assertEqual(r_fn.json()["outcome"], "FN")
+
+            r_fp = self.client.patch(f"/api/events/{atk_ev['id']}/review", json={"ground_truth": 0})
+            self.assertEqual(r_fp.status_code, 200)
+            self.assertEqual(r_fp.json()["outcome"], "FP")
+
+            st = self.client.get(f"/api/stats?q={marker}").json()
+            rm = st["review_metrics"]
+            self.assertEqual(rm["reviewed"], 2)
+            self.assertEqual(rm["unreviewed"], 0)
+            self.assertEqual(rm["fp"], 1)
+            self.assertEqual(rm["fn"], 1)
+
+            r_clr = self.client.patch(f"/api/events/{atk_ev['id']}/review", json={"ground_truth": None})
+            self.assertEqual(r_clr.status_code, 200)
+            self.assertIsNone(r_clr.json()["ground_truth"])
+            self.assertIsNone(r_clr.json()["outcome"])
+
+            unrev = self.client.get(f"/api/events?q={marker}&review=unreviewed").json()
+            self.assertEqual(unrev["total"], 1)
+
+            missing = self.client.patch("/api/events/999999999/review", json={"ground_truth": 1})
+            self.assertEqual(missing.status_code, 404)
+        finally:
+            db.query(Event).filter(Event.query.like(f"%{marker}%")).delete(synchronize_session=False)
+            db.commit()
+            db.close()
+
+    def test_group_evaluation_and_external_benchmarks(self) -> None:
+        import json as _json
+        from backend.database import SessionLocal
+        from backend.models import Event
+
+        model_body = self.client.get("/api/model").json()
+        self.assertIn("similarity_audit", model_body)
+        self.assertIn("group_evaluation", model_body)
+        self.assertEqual(model_body["group_evaluation"]["group_shuffle_overlap"], 0)
+
+        bench_res = self.client.get("/api/model/external-benchmarks")
+        self.assertEqual(bench_res.status_code, 200)
+        ids = [b["id"] for b in bench_res.json()["benchmarks"]]
+        self.assertIn("webinject2026_sqli", ids)
+
+        db = SessionLocal()
+        try:
+            before_count = db.query(Event).count()
+
+            # Unified streaming endpoint: bundled external benchmark runs without inserting into events table
+            eval_bundled = self.client.post(
+                "/api/model/evaluate-external?bundled_id=webinject2026_sqli&model_id=logistic_regression&threshold=0.5&tz=Asia/Tehran"
+            )
+            self.assertEqual(eval_bundled.status_code, 200)
+            b_lines = [_json.loads(line) for line in eval_bundled.text.splitlines() if line.strip()]
+            self.assertTrue(any(m["type"] == "progress" for m in b_lines))
+            eb = next(m for m in b_lines if m["type"] == "result")["data"]
+            self.assertEqual(eb["total"], 999)
+            self.assertIn("f1", eb)
+            self.assertEqual(eb["overlap_with_train"], 1)
+
+            # Custom CSV without label column emits NDJSON error message
+            bad_csv = self.client.post(
+                "/api/model/evaluate-external?model_id=logistic_regression&threshold=0.5",
+                content=b"query\n\"SELECT * FROM users\"\n",
+                headers={"Content-Type": "text/csv"},
+            )
+            self.assertEqual(bad_csv.status_code, 200)
+            err_lines = [_json.loads(line) for line in bad_csv.text.splitlines() if line.strip()]
+            self.assertTrue(any(m["type"] == "error" for m in err_lines))
+
+            # Custom labeled CSV evaluates cleanly without storing rows
+            custom_csv = self.client.post(
+                "/api/model/evaluate-external?model_id=logistic_regression&threshold=0.5&tz=UTC",
+                content=b"query,label,category\n\"admin' OR '1'='1--\",1,tautology\n\"best running shoes\",0,benign\n",
+                headers={"Content-Type": "text/csv"},
+            )
+            self.assertEqual(custom_csv.status_code, 200)
+            c_lines = [_json.loads(line) for line in custom_csv.text.splitlines() if line.strip()]
+            cf = next(m for m in c_lines if m["type"] == "result")["data"]
+            self.assertEqual(cf["total"], 2)
+
+            db.expire_all()
+            self.assertEqual(db.query(Event).count(), before_count)
+        finally:
+            db.close()
+
+    def test_timezone_exports_and_external_stream(self) -> None:
+        import json as _json
+        from backend.database import SessionLocal
+        from backend.models import Event
+
+        marker = "unit_tz_export_marker_42"
+        db = SessionLocal()
+        try:
+            res = self.client.post("/api/scan", json={"query": marker})
+            self.assertEqual(res.status_code, 200)
+
+            # /api/events respects tz=Asia/Tehran (+03:30) and tz=UTC (Z)
+            ev_teh = self.client.get(f"/api/events?q={marker}&tz=Asia/Tehran").json()
+            ev_utc = self.client.get(f"/api/events?q={marker}&tz=UTC").json()
+            self.assertEqual(ev_teh["timezone"], "Asia/Tehran")
+            self.assertTrue(ev_teh["events"][0]["ts"].endswith("+03:30"))
+            self.assertEqual(ev_utc["timezone"], "UTC")
+            self.assertTrue(ev_utc["events"][0]["ts"].endswith("Z"))
+
+            # /api/stats respects tz
+            st_teh = self.client.get(f"/api/stats?q={marker}&tz=Asia/Tehran").json()
+            st_utc = self.client.get(f"/api/stats?q={marker}&tz=UTC").json()
+            self.assertEqual(st_teh["timezone"], "Asia/Tehran")
+            self.assertTrue(st_teh["timeseries"][0]["bucket"].endswith("+03:30"))
+            self.assertEqual(st_utc["timezone"], "UTC")
+            self.assertTrue(st_utc["timeseries"][0]["bucket"].endswith("Z"))
+
+            # CSV export respects tz and filename
+            csv_teh = self.client.get(f"/api/events/export?format=csv&q={marker}&tz=Asia/Tehran")
+            self.assertIn("tehran.csv", csv_teh.headers.get("content-disposition", ""))
+            self.assertIn("+03:30", csv_teh.text)
+
+            csv_utc = self.client.get(f"/api/events/export?format=csv&q={marker}&tz=UTC")
+            self.assertIn("utc.csv", csv_utc.headers.get("content-disposition", ""))
+            self.assertNotIn("+03:30", csv_utc.text)
+
+            # JSON export respects tz and filename
+            json_teh = self.client.get(f"/api/events/export?format=json&q={marker}&tz=Asia/Tehran")
+            self.assertIn("tehran.json", json_teh.headers.get("content-disposition", ""))
+            jt = json_teh.json()
+            self.assertEqual(jt["timezone"], "Asia/Tehran")
+            self.assertTrue(jt["exported_at"].endswith("+03:30"))
+            self.assertTrue(jt["events"][0]["ts"].endswith("+03:30"))
+
+            json_utc = self.client.get(f"/api/events/export?format=json&q={marker}&tz=UTC")
+            ju = json_utc.json()
+            self.assertEqual(ju["timezone"], "UTC")
+            self.assertTrue(ju["exported_at"].endswith("Z"))
+            self.assertTrue(ju["events"][0]["ts"].endswith("Z"))
+
+            # Unified streaming external evaluation (bundled + raw CSV upload, no row cap)
+            s_res = self.client.post(
+                "/api/model/evaluate-external?bundled_id=webinject2026_sqli&model_id=logistic_regression&threshold=0.5&tz=Asia/Tehran"
+            )
+            self.assertEqual(s_res.status_code, 200)
+            lines = [_json.loads(line) for line in s_res.text.splitlines() if line.strip()]
+            self.assertTrue(any(m["type"] == "progress" for m in lines))
+            final = next(m for m in lines if m["type"] == "result")["data"]
+            self.assertEqual(final["total"], 999)
+            self.assertEqual(final["timezone"], "Asia/Tehran")
+            self.assertTrue(final["exported_at"].endswith("+03:30"))
+
+            raw_csv = b"query,label\n\"admin' OR '1'='1--\",1\n\"blue running shoes\",0\n"
+            up_res = self.client.post(
+                "/api/model/evaluate-external?model_id=logistic_regression&threshold=0.5&tz=UTC",
+                content=raw_csv,
+                headers={"Content-Type": "text/csv"},
+            )
+            self.assertEqual(up_res.status_code, 200)
+            up_lines = [_json.loads(line) for line in up_res.text.splitlines() if line.strip()]
+            up_final = next(m for m in up_lines if m["type"] == "result")["data"]
+            self.assertEqual(up_final["total"], 2)
+            self.assertEqual(up_final["timezone"], "UTC")
+            self.assertTrue(up_final["exported_at"].endswith("Z"))
+        finally:
+            db.query(Event).filter(Event.query.like(f"%{marker}%")).delete(synchronize_session=False)
+            db.commit()
             db.close()
 
 

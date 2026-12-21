@@ -89,6 +89,7 @@ class Event(Base):
         Index("idx_events_source", "source"),
         Index("idx_events_verdict", "verdict"),
         Index("idx_events_attack_type", "attack_type"),
+        Index("idx_events_ground_truth", "ground_truth"),
     )
 
     id = Column(Integer, primary_key=True, autoincrement=True)
@@ -108,6 +109,7 @@ class Event(Base):
     user_agent = Column(String, nullable=True)
     source = Column(String, nullable=True)
     log_line = Column(Text, nullable=True)
+    ground_truth = Column(Integer, nullable=True, default=None)
 
     @staticmethod
     def _safe_json_list(raw: str | None) -> list[Any]:
@@ -119,14 +121,28 @@ class Event(Base):
         except (TypeError, ValueError):
             return []
 
+    @staticmethod
+    def _compute_outcome(pred: int, gt: int | None) -> str | None:
+        if gt is None:
+            return None
+        if gt == 1 and pred == 1:
+            return "TP"
+        if gt == 0 and pred == 0:
+            return "TN"
+        if gt == 0 and pred == 1:
+            return "FP"
+        return "FN"
+
     def to_dict(self) -> dict[str, Any]:
+        pred = 1 if self.prediction == 1 else 0
+        gt = (1 if self.ground_truth == 1 else 0) if self.ground_truth is not None else None
         return {
             "id": int(self.id),
             "ts": self.ts,
             "query": self.query,
             "normalized_query": self.normalized_query,
             "obfuscation_flags": self._safe_json_list(self.obfuscation_json),
-            "prediction": 1 if self.prediction == 1 else 0,
+            "prediction": pred,
             "confidence": float(self.confidence),
             "verdict": "Suspicious" if self.verdict == "Suspicious" else "Normal",
             "attack_type": self.attack_type,
@@ -138,4 +154,6 @@ class Event(Base):
             "user_agent": self.user_agent,
             "source": self.source,
             "log_line": self.log_line,
+            "ground_truth": gt,
+            "outcome": self._compute_outcome(pred, gt),
         }

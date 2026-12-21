@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import case, create_engine, func, or_, text
 from sqlalchemy.orm import Session, sessionmaker
@@ -29,13 +30,48 @@ engine = create_engine(
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
 
 CSV_COLUMNS = [
-    "id", "ts", "verdict", "risk_pct", "attack_type", "attack_type_method",
+    "id", "ts", "verdict", "ground_truth", "outcome", "risk_pct", "attack_type", "attack_type_method",
     "source", "method", "path", "latency_ms", "obfuscation_flags", "top_features", "query",
 ]
 
 
+DEFAULT_TIMEZONE = "Asia/Tehran"
+ALLOWED_TIMEZONES = ("Asia/Tehran", "UTC")
+_TEHRAN_TZ = ZoneInfo("Asia/Tehran")
+
+
+def normalize_timezone(tz: str | None) -> str:
+    """Clamp API timezone parameter strictly to Asia/Tehran (default) or UTC."""
+    raw = (tz or "").strip().lower()
+    if raw in ("utc", "etc/utc", "gmt", "z"):
+        return "UTC"
+    if raw in ("asia/tehran", "tehran", ""):
+        return "Asia/Tehran"
+    return DEFAULT_TIMEZONE
+
+
+def format_iso_in_tz(iso_str: str, tz: str | None = DEFAULT_TIMEZONE) -> str:
+    """Convert a stored UTC ISO timestamp into Asia/Tehran (+03:30) or UTC (Z)."""
+    resolved = normalize_timezone(tz)
+    if not iso_str:
+        return iso_str
+    try:
+        dt = datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        if resolved == "UTC":
+            return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return dt.astimezone(_TEHRAN_TZ).isoformat(timespec="seconds")
+    except Exception:
+        return iso_str
+
+
 def now_utc_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def now_in_tz_iso(tz: str | None = DEFAULT_TIMEZONE) -> str:
+    return format_iso_in_tz(now_utc_iso(), tz)
 
 
 def _migrate_sqlite_columns() -> None:
@@ -55,6 +91,13 @@ def _migrate_sqlite_columns() -> None:
             if "digest_interval_minutes" not in cols:
                 conn.execute(text("ALTER TABLE alert_settings ADD COLUMN digest_interval_minutes INTEGER NOT NULL DEFAULT 5"))
 
+        event_cols = {
+            str(row[1])
+            for row in conn.execute(text("PRAGMA table_info(events)")).fetchall()
+        }
+        if event_cols and "ground_truth" not in event_cols:
+            conn.execute(text("ALTER TABLE events ADD COLUMN ground_truth INTEGER"))
+
 
 def _encrypt_legacy_smtp_passwords() -> None:
     """Migrate any pre-existing plaintext SMTP password rows to Fernet encryption."""
@@ -71,6 +114,7 @@ def _encrypt_legacy_smtp_passwords() -> None:
 
 def init_db() -> None:
     Base.metadata.create_all(bind=engine)
+    _migrate_sqlite_columns()
     if DATABASE_URL.startswith("sqlite"):
         with engine.begin() as conn:
             conn.execute(text("PRAGMA journal_mode=WAL"))
@@ -78,9 +122,9 @@ def init_db() -> None:
             conn.execute(text("CREATE INDEX IF NOT EXISTS idx_events_source ON events (source)"))
             conn.execute(text("CREATE INDEX IF NOT EXISTS idx_events_verdict ON events (verdict)"))
             conn.execute(text("CREATE INDEX IF NOT EXISTS idx_events_attack_type ON events (attack_type)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS idx_events_ground_truth ON events (ground_truth)"))
             conn.execute(text("CREATE INDEX IF NOT EXISTS idx_alert_logs_ts ON alert_logs (ts)"))
             conn.execute(text("CREATE INDEX IF NOT EXISTS idx_alert_logs_status ON alert_logs (status)"))
-    _migrate_sqlite_columns()
     _encrypt_legacy_smtp_passwords()
 
 
@@ -221,6 +265,11 @@ def _to_event_record(payload: dict[str, Any], ts: str) -> dict[str, Any]:
         "user_agent": payload.get("user_agent"),
         "source": payload.get("source"),
         "log_line": payload.get("log_line"),
+        "ground_truth": (
+            (1 if int(payload["ground_truth"]) == 1 else 0)
+            if payload.get("ground_truth") is not None
+            else None
+        ),
     }
 
 
@@ -248,6 +297,16 @@ def insert_events_bulk(db: Session, payloads: list[dict[str, Any]], preview_limi
     return [r.to_dict() for r in rows]
 
 
+def update_event_ground_truth(db: Session, event_id: int, ground_truth: int | None) -> dict[str, Any] | None:
+    row = db.query(Event).filter(Event.id == int(event_id)).first()
+    if row is None:
+        return None
+    row.ground_truth = (1 if int(ground_truth) == 1 else 0) if ground_truth is not None else None
+    db.commit()
+    db.refresh(row)
+    return row.to_dict()
+
+
 def _apply_event_filters(
     query,
     *,
@@ -257,6 +316,7 @@ def _apply_event_filters(
     min_risk: float | None = None,
     q: str | None = None,
     hours: float | None = None,
+    review: str | None = None,
 ):
     if verdict in ("Suspicious", "Normal"):
         query = query.filter(Event.verdict == verdict)
@@ -274,6 +334,24 @@ def _apply_event_filters(
     if hours and hours > 0:
         since = (datetime.now(timezone.utc) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
         query = query.filter(Event.ts >= since)
+    if review and review != "all":
+        rk = review.strip().lower()
+        if rk == "unreviewed":
+            query = query.filter(Event.ground_truth.is_(None))
+        elif rk == "reviewed":
+            query = query.filter(Event.ground_truth.isnot(None))
+        elif rk == "normal":
+            query = query.filter(Event.ground_truth == 0)
+        elif rk == "suspicious":
+            query = query.filter(Event.ground_truth == 1)
+        elif rk == "tp":
+            query = query.filter((Event.ground_truth == 1) & (Event.prediction == 1))
+        elif rk == "tn":
+            query = query.filter((Event.ground_truth == 0) & (Event.prediction == 0))
+        elif rk == "fp":
+            query = query.filter((Event.ground_truth == 0) & (Event.prediction == 1))
+        elif rk == "fn":
+            query = query.filter((Event.ground_truth == 1) & (Event.prediction == 0))
     return query
 
 
@@ -286,6 +364,7 @@ def count_events(
     min_risk: float | None = None,
     q: str | None = None,
     hours: float | None = None,
+    review: str | None = None,
 ) -> int:
     query = _apply_event_filters(
         db.query(func.count(Event.id)),
@@ -295,6 +374,7 @@ def count_events(
         min_risk=min_risk,
         q=q,
         hours=hours,
+        review=review,
     )
     return int(query.scalar() or 0)
 
@@ -310,6 +390,7 @@ def recent_events(
     min_risk: float | None = None,
     q: str | None = None,
     hours: float | None = None,
+    review: str | None = None,
 ) -> list[dict[str, Any]]:
     query = _apply_event_filters(
         db.query(Event),
@@ -319,6 +400,7 @@ def recent_events(
         min_risk=min_risk,
         q=q,
         hours=hours,
+        review=review,
     )
     rows = (
         query.order_by(Event.id.desc())
@@ -337,6 +419,7 @@ def iter_events_filtered(
     min_risk: float | None = None,
     q: str | None = None,
     hours: float | None = None,
+    review: str | None = None,
     batch_size: int = 1000,
 ) -> Iterator[dict[str, Any]]:
     """Stream all matching events using keyset pagination (bounded memory, no 500-row cap)."""
@@ -351,6 +434,7 @@ def iter_events_filtered(
                 min_risk=min_risk,
                 q=q,
                 hours=hours,
+                review=review,
             )
             if last_id is not None:
                 query = query.filter(Event.id < last_id)
@@ -371,7 +455,10 @@ def stream_events_csv(
     min_risk: float | None = None,
     q: str | None = None,
     hours: float | None = None,
+    review: str | None = None,
+    tz: str | None = DEFAULT_TIMEZONE,
 ) -> Iterator[str]:
+    resolved_tz = normalize_timezone(tz)
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(CSV_COLUMNS)
@@ -380,12 +467,15 @@ def stream_events_csv(
     buf.truncate(0)
 
     for e in iter_events_filtered(
-        verdict=verdict, attack_type=attack_type, source=source, min_risk=min_risk, q=q, hours=hours
+        verdict=verdict, attack_type=attack_type, source=source, min_risk=min_risk, q=q, hours=hours, review=review
     ):
+        gt = e.get("ground_truth")
         writer.writerow([
             e["id"],
-            e["ts"],
+            format_iso_in_tz(e["ts"], resolved_tz),
             e["verdict"],
+            "" if gt is None else gt,
+            e.get("outcome") or "",
             round(e["confidence"] * 100.0, 2),
             e.get("attack_type") or "",
             e.get("attack_type_method") or "",
@@ -411,12 +501,16 @@ def stream_events_json(
     min_risk: float | None = None,
     q: str | None = None,
     hours: float | None = None,
+    review: str | None = None,
+    tz: str | None = DEFAULT_TIMEZONE,
 ) -> Iterator[str]:
-    yield f'{{"exported_at": {json.dumps(now_utc_iso())}, "count": {int(total)}, "events": ['
+    resolved_tz = normalize_timezone(tz)
+    yield f'{{"timezone": {json.dumps(resolved_tz)}, "exported_at": {json.dumps(now_in_tz_iso(resolved_tz))}, "count": {int(total)}, "events": ['
     first = True
     for e in iter_events_filtered(
-        verdict=verdict, attack_type=attack_type, source=source, min_risk=min_risk, q=q, hours=hours
+        verdict=verdict, attack_type=attack_type, source=source, min_risk=min_risk, q=q, hours=hours, review=review
     ):
+        e["ts"] = format_iso_in_tz(e["ts"], resolved_tz)
         prefix = "" if first else ","
         first = False
         yield f"{prefix}{json.dumps(e)}"
@@ -453,20 +547,51 @@ def get_stats(
     min_risk: float | None = None,
     q: str | None = None,
     hours: float | None = None,
+    review: str | None = None,
 ) -> dict[str, Any]:
-    """Aggregate exact dashboard totals, 24h timeline, and attack tags directly in SQL."""
+    """Aggregate exact dashboard totals, confusion review counts, 24h timeline, and attack tags directly in SQL."""
     filter_kwargs = dict(
         verdict=verdict, attack_type=attack_type, source=source,
-        min_risk=min_risk, q=q, hours=hours,
+        min_risk=min_risk, q=q, hours=hours, review=review,
     )
     is_attack_expr = case((Event.prediction == 1, 1), else_=0)
+    unrev_expr = case((Event.ground_truth.is_(None), 1), else_=0)
+    tp_expr = case(((Event.ground_truth == 1) & (Event.prediction == 1), 1), else_=0)
+    tn_expr = case(((Event.ground_truth == 0) & (Event.prediction == 0), 1), else_=0)
+    fp_expr = case(((Event.ground_truth == 0) & (Event.prediction == 1), 1), else_=0)
+    fn_expr = case(((Event.ground_truth == 1) & (Event.prediction == 0), 1), else_=0)
 
     total_row = _apply_event_filters(
-        db.query(func.count(Event.id), func.coalesce(func.sum(is_attack_expr), 0)),
+        db.query(
+            func.count(Event.id),
+            func.coalesce(func.sum(is_attack_expr), 0),
+            func.coalesce(func.sum(unrev_expr), 0),
+            func.coalesce(func.sum(tp_expr), 0),
+            func.coalesce(func.sum(tn_expr), 0),
+            func.coalesce(func.sum(fp_expr), 0),
+            func.coalesce(func.sum(fn_expr), 0),
+        ),
         **filter_kwargs,
     ).one()
     total = int(total_row[0] or 0)
     attacks = int(total_row[1] or 0)
+    unreviewed = int(total_row[2] or 0)
+    tp = int(total_row[3] or 0)
+    tn = int(total_row[4] or 0)
+    fp = int(total_row[5] or 0)
+    fn = int(total_row[6] or 0)
+    reviewed = tp + tn + fp + fn
+
+    def _pct(num: int, den: int) -> float | None:
+        return round((100.0 * num) / den, 2) if den > 0 else None
+
+    precision = _pct(tp, tp + fp)
+    recall = _pct(tp, tp + fn)
+    f1 = (
+        round((2.0 * tp) / (2 * tp + fp + fn) * 100.0, 2)
+        if (2 * tp + fp + fn) > 0
+        else None
+    )
 
     now = datetime.now(timezone.utc)
     since_24h = (now - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -506,6 +631,19 @@ def get_stats(
             "attacks": attacks,
             "normal": total - attacks,
             "attack_rate": round((100.0 * attacks) / total, 1) if total else 0.0,
+        },
+        "review_metrics": {
+            "unreviewed": unreviewed,
+            "reviewed": reviewed,
+            "tp": tp,
+            "tn": tn,
+            "fp": fp,
+            "fn": fn,
+            "accuracy": _pct(tp + tn, reviewed),
+            "precision": precision,
+            "recall": recall,
+            "f1": f1,
+            "fpr": _pct(fp, fp + tn),
         },
         "last_24h": {"attacks": attacks_24h},
         "timeseries": timeseries,

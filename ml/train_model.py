@@ -11,17 +11,22 @@ import time
 from pathlib import Path
 
 import joblib
-import matplotlib
+try:
+    import matplotlib
 
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt  # noqa: E402
+    HAS_MATPLOTLIB = True
+except ImportError:
+    plt = None  # type: ignore[assignment]
+    HAS_MATPLOTLIB = False
 import numpy as np  # noqa: E402
 import sklearn  # noqa: E402
 from sklearn.calibration import CalibratedClassifierCV  # noqa: E402
 from sklearn.ensemble import RandomForestClassifier  # noqa: E402
 from sklearn.linear_model import LogisticRegression  # noqa: E402
 from sklearn.metrics import precision_recall_curve, roc_curve  # noqa: E402
-from sklearn.model_selection import StratifiedKFold, train_test_split  # noqa: E402
+from sklearn.model_selection import GroupKFold, GroupShuffleSplit, StratifiedKFold, train_test_split  # noqa: E402
 from sklearn.naive_bayes import ComplementNB  # noqa: E402
 from sklearn.svm import LinearSVC  # noqa: E402
 
@@ -33,7 +38,8 @@ from ml.metrics import evaluate_predictions, threshold_sweep  # noqa: E402
 from ml.obfuscation_set import EXTERNAL_OOD_BENCHMARK, OBFUSCATION_BENCHMARK  # noqa: E402
 from ml.preprocess import (  # noqa: E402
     STRUCTURAL_FEATURE_NAMES, analyze_dataset_bias, build_tfidf_vectorizer,
-    check_leakage, deduplicate_dataset, extract_structural_matrix, load_dataset, prepare_texts,
+    check_leakage, compute_similarity_audit, deduplicate_dataset,
+    extract_structural_matrix, load_dataset, prepare_texts, template_skeleton,
 )
 
 TRAIN_DATASET = ROOT_DIR / "data" / "Modified_SQL_Dataset.csv"
@@ -134,6 +140,11 @@ def _generate_figures(
     ablation: dict,
     rec_thresh: float,
 ) -> list[str]:
+    if not HAS_MATPLOTLIB or plt is None:
+        return [
+            f"ml/artifacts/figures/{p.name}"
+            for p in sorted(FIGURES_DIR.glob("*.png"))
+        ] if FIGURES_DIR.exists() else []
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
     plt.rcParams.update({
         "figure.facecolor": "white", "axes.facecolor": "white",
@@ -249,6 +260,16 @@ def _write_thesis_tables(metrics: dict) -> None:
         *[
             f"| {name} | " + " | ".join(f"{cv[k]['mean']:.2f} ± {cv[k]['std']:.2f}%" for k in CV_KEYS) + " |"
             for name, cv in metrics["cross_validation"].items()
+        ], "",
+        "## 3b. Group-Based Evaluation (Template-Skeleton Disjoint)", "",
+        "| Model | GroupShuffleSplit F1 | GroupShuffleSplit Recall | GroupShuffleSplit FPR | 5-Fold GroupKFold F1 | 5-Fold GroupKFold ROC-AUC |",
+        "|---|---:|---:|---:|---:|---:|",
+        *[
+            f"| {row['name']} | {row['f1']:.2f}% | {row['recall']:.2f}% | {row['fpr']:.2f}% | "
+            f"{metrics['group_evaluation']['group_kfold'][row['name']]['f1']['mean']:.2f} ± {metrics['group_evaluation']['group_kfold'][row['name']]['f1']['std']:.2f}% | "
+            f"{metrics['group_evaluation']['group_kfold'][row['name']]['roc_auc']['mean']:.2f} ± {metrics['group_evaluation']['group_kfold'][row['name']]['roc_auc']['std']:.2f}% |"
+            for row in metrics["group_evaluation"]["shuffle_split"]
+            if row["name"] in metrics["group_evaluation"]["group_kfold"]
         ], "",
         f"## 4. Normalization Ablation Study ({metrics['ablation']['obfuscation_samples']} Cases)", "",
         "| Variant | Held-Out Acc | Held-Out F1 | Held-Out Recall | Obfuscation Acc | Obfuscation Recall | Obfuscation FPR |",
@@ -383,6 +404,58 @@ def main() -> None:
 
     cross_validation = {name: {k: _mean_std(v) for k, v in md.items()} for name, md in cv_raw.items()}
 
+    # 4b. Similarity Audit + Group-based Evaluation (GroupShuffleSplit & 5-fold GroupKFold)
+    print("  computing similarity audit...")
+    similarity_audit = compute_similarity_audit(q_tr, y_tr, q_te, y_te)
+    print("  running GroupShuffleSplit & 5-fold GroupKFold...")
+    groups = np.asarray([template_skeleton(q) for q in queries], dtype=object)
+    unique_groups = int(len(set(groups.tolist())))
+
+    gss = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=RANDOM_STATE)
+    g_tr_idx, g_te_idx = next(gss.split(np.zeros(len(labels)), labels, groups))
+    g_q_tr, g_y_tr = [queries[i] for i in g_tr_idx], labels[g_tr_idx]
+    g_q_te, g_y_te = [queries[i] for i in g_te_idx], labels[g_te_idx]
+    assert set(groups[g_tr_idx].tolist()).isdisjoint(set(groups[g_te_idx].tolist())), "Group leakage!"
+
+    g_vec = build_tfidf_vectorizer(min_df=2)
+    g_X_tr = g_vec.fit_transform([norm_all[i] for i in g_tr_idx])
+    g_X_te = g_vec.transform([norm_all[i] for i in g_te_idx])
+    g_S_tr, g_S_te = S_all[g_tr_idx], S_all[g_te_idx]
+
+    group_shuffle_rows = []
+    for m_id, name, _lbl, _col, kind, est in _build_models(RANDOM_STATE):
+        X_f_tr, X_f_va = (g_S_tr, g_S_te) if kind == "structural" else (g_X_tr, g_X_te)
+        est.fit(X_f_tr, g_y_tr)
+        ev = evaluate_predictions(g_y_te, est.predict_proba(X_f_va)[:, 1])
+        group_shuffle_rows.append({"id": m_id, "name": name, **{k: ev[k] for k in HELD_KEYS}, "confusion_matrix": ev["confusion_matrix"]})
+
+    g_regex_ev = evaluate_predictions(g_y_te, np.asarray(regex.predict_proba(g_q_te), dtype=float))
+    group_shuffle_rows.append({"id": "regex_baseline", "name": "Regex Baseline", **{k: g_regex_ev[k] for k in HELD_KEYS}, "confusion_matrix": g_regex_ev["confusion_matrix"]})
+
+    gkf = GroupKFold(n_splits=5)
+    gcv_raw = {name: {k: [] for k in CV_KEYS} for _, name, *_ in _build_models(RANDOM_STATE)}
+    for fold_i, (fi_tr, fi_va) in enumerate(gkf.split(np.zeros(len(labels)), labels, groups)):
+        fvec = build_tfidf_vectorizer(min_df=2)
+        fX_tr = fvec.fit_transform([norm_all[i] for i in fi_tr])
+        fX_va = fvec.transform([norm_all[i] for i in fi_va])
+        for _id, name, _lbl, _col, kind, est in _build_models(RANDOM_STATE + 100 + fold_i, rf_trees=80):
+            X_f_tr, X_f_va = (S_all[fi_tr], S_all[fi_va]) if kind == "structural" else (fX_tr, fX_va)
+            est.fit(X_f_tr, labels[fi_tr])
+            res = evaluate_predictions(labels[fi_va], est.predict_proba(X_f_va)[:, 1])
+            for k in CV_KEYS:
+                gcv_raw[name][k].append(res[k])
+        print(f"  group fold {fold_i + 1}/5 done")
+
+    group_evaluation = {
+        "grouping_method": "template_skeleton (quoted strings -> <S>, digits -> <N>)",
+        "unique_groups": unique_groups,
+        "group_shuffle_train_size": int(len(g_tr_idx)),
+        "group_shuffle_test_size": int(len(g_te_idx)),
+        "group_shuffle_overlap": 0,
+        "shuffle_split": group_shuffle_rows,
+        "group_kfold": {name: {k: _mean_std(v) for k, v in md.items()} for name, md in gcv_raw.items()},
+    }
+
     # 5. Normalization Ablation Study (Raw vs. Normalized)
     raw_vec = build_tfidf_vectorizer(min_df=2)
     raw_lr = LogisticRegression(C=5.0, max_iter=1000, class_weight="balanced", solver="lbfgs", random_state=RANDOM_STATE)
@@ -426,6 +499,8 @@ def main() -> None:
         "experiment_1": {**lr_eval, "train_size": len(q_tr), "test_size": len(q_te)},
         "comparison": comparison,
         "cross_validation": cross_validation,
+        "similarity_audit": similarity_audit,
+        "group_evaluation": group_evaluation,
         "threshold_tuning": sweep,
         "recommended_threshold": best_f1,
         "high_recall_threshold": best_rec,

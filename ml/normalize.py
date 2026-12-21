@@ -51,6 +51,28 @@ def _has_mixed_case_keyword(text: str) -> bool:
     return False
 
 
+def has_unclosed_comment(raw: str) -> bool:
+    """Return True when /* appears without a matching closing */ (never stripped to EOF)."""
+    if not raw or "/*" not in raw:
+        return False
+    without_closed = _INLINE_COMMENT_RE.sub("", raw)
+    return "/*" in without_closed
+
+
+def is_high_noise_input(raw: str) -> bool:
+    """Flag unusually long, punctuation-heavy inputs where symbol tokens can inflate risk."""
+    if not raw:
+        return False
+    s = raw.strip()
+    if len(s) < 60:
+        return False
+    non_space = [ch for ch in s if not ch.isspace()]
+    if not non_space:
+        return False
+    special = sum(1 for ch in non_space if not ch.isalnum())
+    return (special / len(non_space)) >= 0.35
+
+
 def analyze_obfuscation(raw: str) -> list[str]:
     """Return human-readable obfuscation tags found in the raw input."""
     flags: list[str] = []
@@ -58,6 +80,8 @@ def analyze_obfuscation(raw: str) -> list[str]:
         flags.append("url_encoded")
     if _INLINE_COMMENT_RE.search(raw):
         flags.append("inline_comment")
+    if has_unclosed_comment(raw):
+        flags.append("unclosed_comment")
     if _HEX_LITERAL_RE.search(raw):
         flags.append("hex_literal")
     if _CHAR_FUNC_RE.search(raw):
@@ -66,6 +90,8 @@ def analyze_obfuscation(raw: str) -> list[str]:
         flags.append("whitespace_obfuscation")
     if _has_mixed_case_keyword(raw):
         flags.append("mixed_case")
+    if is_high_noise_input(raw):
+        flags.append("high_noise")
     return flags
 
 
@@ -79,9 +105,12 @@ _SPLIT_SQL_KEYWORDS = frozenset({
 def _collapse_inline_comment(match: re.Match[str]) -> str:
     left, right = match.group(1), match.group(2)
     joined = (left + right).lower()
-    if joined in _SPLIT_SQL_KEYWORDS:
+    if joined in _SPLIT_SQL_KEYWORDS or (left.isdigit() and right.isdigit()):
         return left + right
     return f"{left} {right}"
+
+
+_BETWEEN_TOKENS_COMMENT_RE = re.compile(r"([A-Za-z0-9_]+)/\*.*?\*/([A-Za-z0-9_]+)", re.S)
 
 
 def normalize_query(query: str | None) -> str:
@@ -97,9 +126,13 @@ def normalize_query(query: str | None) -> str:
             break
         text = decoded
 
-    # Collapse inline block comments that split a SQL keyword (UN/**/ION -> UNION);
-    # otherwise replace comments separating distinct tokens with a space (OR/**/1 -> OR 1).
-    text = re.sub(r"([A-Za-z0-9_]+)/\*.*?\*/([A-Za-z0-9_]+)", _collapse_inline_comment, text, flags=re.S)
+    # Collapse inline block comments that split a SQL keyword (UN/**/ION -> UNION)
+    # or numeric literal (47/*noise*/19 -> 4719); otherwise keep a single space (OR/**/1 -> OR 1).
+    for _ in range(3):
+        updated = _BETWEEN_TOKENS_COMMENT_RE.sub(_collapse_inline_comment, text)
+        if updated == text:
+            break
+        text = updated
     text = _INLINE_COMMENT_RE.sub(" ", text)
 
     # Decode printable hex literals and CHAR(...) sequences

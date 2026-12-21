@@ -1,46 +1,48 @@
 # SQL-Sniffer — Reproducible Thesis Tables
 
-Generated: `2026-12-18T21:28:00Z` | Engine: **scikit-learn `1.2.1`** (Python `3.11.2`).
+Generated: `2026-12-21T13:50:49Z` | Engine: **scikit-learn `1.2.1`** (Python `3.11.2`).
 
 ## 1. Dataset Hygiene, Leakage Control & Bias Audit
 
-- Source file: `Modified_SQL_Dataset.csv`
-- Raw rows: **30,918**
-- Unique normalized rows (after deduplication): **30,808**
-- Duplicates removed: **108**
-- Conflicting-label duplicates dropped: **2**
-- Train/Test overlap (Data Leakage check): **0**
-- Known benign keyword bias: `10,923` benign rows contain `SELECT`, `215` contain `UNION SELECT`, `389` contain `wp_` (WordPress queries).
+- Source: `Modified_SQL_Dataset.csv` | Raw: **30,918** | Unique: **30,809** | Duplicates removed: **107** | Conflicts dropped: **2** | Train/Test overlap: **0**
+- Benign keyword bias: `10,923` `SELECT`, `215` `UNION SELECT`, `389` `wp_`.
 
 ## 2. Model Comparison (Same Unseen Held-Out Test Set)
 
-| Model | Accuracy | Precision | Recall | F1 | FPR | ROC-AUC | PR-AUC | FP | FN | Latency (ms) | Disk Size (KB) |
+| Model | Accuracy | Precision | Recall | F1 | FPR | ROC-AUC | PR-AUC | FP | FN | Latency (ms) | Size (KB) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Logistic Regression | 99.68% | 99.73% | 99.38% | 99.56% | 0.15% | 99.89% | 99.90% | 6 | 14 | 2.8902 | 602.0 |
-| Linear SVM | 99.74% | 99.73% | 99.56% | 99.65% | 0.15% | 99.87% | 99.89% | 6 | 10 | 4.1582 | 1128.5 |
-| Complement Naive Bayes | 93.90% | 86.15% | 99.34% | 92.28% | 9.25% | 99.84% | 99.79% | 361 | 15 | 3.9965 | 1579.6 |
-| Random Forest | 99.69% | 99.65% | 99.51% | 99.58% | 0.21% | 100.00% | 99.99% | 8 | 11 | 29.7489 | 894.9 |
-| Regex Baseline | 85.64% | 90.86% | 67.67% | 77.57% | 3.95% | 81.86% | 73.34% | 154 | 731 | 0.0119 | 3.1 |
+| Logistic Regression | 99.63% | 99.69% | 99.29% | 99.49% | 0.18% | 99.82% | 99.81% | 7 | 16 | 2.8789 | 595.1 |
+| Linear SVM | 99.66% | 99.65% | 99.43% | 99.54% | 0.21% | 99.82% | 99.81% | 8 | 13 | 4.0342 | 1114.5 |
+| Complement Naive Bayes | 93.91% | 86.19% | 99.34% | 92.30% | 9.23% | 99.82% | 99.77% | 360 | 15 | 3.7952 | 1562.0 |
+| Random Forest | 99.69% | 99.65% | 99.51% | 99.58% | 0.21% | 99.97% | 99.97% | 8 | 11 | 25.2717 | 889.7 |
+| Regex Baseline | 85.86% | 90.93% | 68.29% | 78.00% | 3.95% | 82.17% | 73.73% | 154 | 717 | 0.0108 | 3.1 |
 
 ## 3. 5-Fold Stratified Cross-Validation (Mean ± Std)
 
 | Model | Accuracy | Precision | Recall | F1 | ROC-AUC |
 |---|---:|---:|---:|---:|---:|
-| Logistic Regression | 99.71 ± 0.06% | 99.87 ± 0.10% | 99.34 ± 0.14% | 99.60 ± 0.08% | 99.90 ± 0.04% |
-| Linear SVM | 99.70 ± 0.07% | 99.84 ± 0.09% | 99.36 ± 0.18% | 99.60 ± 0.10% | 99.88 ± 0.05% |
-| Complement Naive Bayes | 94.01 ± 0.23% | 86.29 ± 0.44% | 99.50 ± 0.12% | 92.42 ± 0.28% | 99.87 ± 0.01% |
-| Random Forest | 99.71 ± 0.04% | 99.78 ± 0.09% | 99.42 ± 0.07% | 99.60 ± 0.05% | 99.97 ± 0.02% |
+| Logistic Regression | 99.69 ± 0.03% | 99.83 ± 0.08% | 99.33 ± 0.05% | 99.58 ± 0.04% | 99.88 ± 0.04% |
+| Linear SVM | 99.69 ± 0.03% | 99.81 ± 0.10% | 99.35 ± 0.06% | 99.57 ± 0.04% | 99.87 ± 0.05% |
+| Complement Naive Bayes | 93.99 ± 0.21% | 86.28 ± 0.43% | 99.45 ± 0.08% | 92.39 ± 0.24% | 99.86 ± 0.03% |
+| Random Forest | 99.72 ± 0.08% | 99.80 ± 0.13% | 99.44 ± 0.12% | 99.62 ± 0.10% | 99.97 ± 0.02% |
 
-## 4. Normalization Ablation Study (140 Obfuscation Cases)
+## 3b. Group-Based Evaluation (Template-Skeleton Disjoint)
+
+| Model | GroupShuffleSplit F1 | GroupShuffleSplit Recall | GroupShuffleSplit FPR | 5-Fold GroupKFold F1 | 5-Fold GroupKFold ROC-AUC |
+|---|---:|---:|---:|---:|---:|
+| Logistic Regression | 99.51% | 99.26% | 0.14% | 99.55 ± 0.16% | 99.86 ± 0.11% |
+| Linear SVM | 99.53% | 99.31% | 0.14% | 99.55 ± 0.15% | 99.87 ± 0.09% |
+| Complement Naive Bayes | 94.13% | 99.41% | 6.72% | 91.01 ± 7.89% | 99.83 ± 0.11% |
+| Random Forest | 99.61% | 99.41% | 0.11% | 99.50 ± 0.22% | 99.96 ± 0.03% |
+
+## 4. Normalization Ablation Study (140 Cases)
 
 | Variant | Held-Out Acc | Held-Out F1 | Held-Out Recall | Obfuscation Acc | Obfuscation Recall | Obfuscation FPR |
 |---|---:|---:|---:|---:|---:|---:|
-| Raw Input | 99.68% | 99.56% | 99.38% | 95.71% | 94.00% | 0.00% |
-| Normalized Input | 99.68% | 99.56% | 99.38% | 97.86% | 97.00% | 0.00% |
+| Raw Input | 99.64% | 99.51% | 99.29% | 94.29% | 92.00% | 0.00% |
+| Normalized Input | 99.63% | 99.49% | 99.29% | 97.86% | 97.00% | 0.00% |
 
-## 5. Curated Out-of-Distribution (OOD) Stress Benchmark (60 cases)
-
-> Note: Hand-curated independent stress set (not a second Kaggle corpus).
+## 5. Curated OOD Stress Benchmark (60 Cases)
 
 | Model | Accuracy | Precision | Recall | F1 | FPR | FP | FN |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -54,24 +56,24 @@ Generated: `2026-12-18T21:28:00Z` | Engine: **scikit-learn `1.2.1`** (Python `3.
 
 | Threshold | Precision | Recall | F1 | FPR | FP | FN |
 |---:|---:|---:|---:|---:|---:|---:|
-| 0.20 | 99.29% | 99.65% | 99.47% | 0.41% | 16 | 8 |
-| 0.30 | 99.51% | 99.56% | 99.54% | 0.28% | 11 | 10 |
-| 0.40 | 99.65% | 99.38% | 99.51% | 0.21% | 8 | 14 |
-| 0.50 | 99.73% | 99.38% | 99.56% | 0.15% | 6 | 14 |
-| 0.60 | 99.78% | 99.34% | 99.56% | 0.13% | 5 | 15 |
-| 0.70 ★ | 99.87% | 99.34% | 99.60% | 0.08% | 3 | 15 |
-| 0.80 | 99.91% | 99.16% | 99.53% | 0.05% | 2 | 19 |
-| 0.85 | 99.91% | 98.89% | 99.40% | 0.05% | 2 | 25 |
-| 0.90 | 99.91% | 98.50% | 99.20% | 0.05% | 2 | 34 |
-| 0.95 | 99.95% | 97.83% | 98.88% | 0.03% | 1 | 49 |
+| 0.20 | 98.99% | 99.51% | 99.25% | 0.59% | 23 | 11 |
+| 0.30 | 99.43% | 99.43% | 99.43% | 0.33% | 13 | 13 |
+| 0.40 | 99.60% | 99.29% | 99.45% | 0.23% | 9 | 16 |
+| 0.50 ★ | 99.69% | 99.29% | 99.49% | 0.18% | 7 | 16 |
+| 0.60 | 99.69% | 99.20% | 99.45% | 0.18% | 7 | 18 |
+| 0.70 | 99.73% | 99.03% | 99.38% | 0.15% | 6 | 22 |
+| 0.80 | 99.82% | 98.85% | 99.33% | 0.10% | 4 | 26 |
+| 0.85 | 99.87% | 98.76% | 99.31% | 0.08% | 3 | 28 |
+| 0.90 | 99.87% | 98.50% | 99.18% | 0.08% | 3 | 34 |
+| 0.95 | 99.86% | 98.01% | 98.93% | 0.08% | 3 | 45 |
 
 ## 7. Exported Publication Figures (200 DPI PNG)
 
-- `ml/artifacts/figures/roc_curve.png`
-- `ml/artifacts/figures/pr_curve.png`
-- `ml/artifacts/figures/threshold_tuning.png`
-- `ml/artifacts/figures/model_comparison.png`
 - `ml/artifacts/figures/ablation_study.png`
 - `ml/artifacts/figures/confusion_matrix_lr.png`
+- `ml/artifacts/figures/model_comparison.png`
+- `ml/artifacts/figures/pr_curve.png`
+- `ml/artifacts/figures/roc_curve.png`
+- `ml/artifacts/figures/threshold_tuning.png`
 
-> **Transparency Note:** `attack_type` is assigned via **post-detection rule tagging** (Regex) after the binary ML model flags a query as suspicious; it is NOT a multi-class ML model.
+> **Transparency Note:** `attack_type` is post-detection Regex rule tagging, NOT multi-class ML.
