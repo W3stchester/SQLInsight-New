@@ -38,10 +38,73 @@ EXTERNAL_BENCHMARKS: dict[str, dict[str, Any]] = {
             "Independent benchmark combining 339 PayloadsAllTheThings SQLi payloads with "
             "660 unseen benign HTTP query parameter values (330 routine + 330 hard-negative) from WebInject2026."
         ),
-    }
+    },
+    "http_params_dataset": {
+        "id": "http_params_dataset",
+        "name": "HttpParamsDataset (Morzeux, deduplicated)",
+        "file": ROOT_DIR / "data" / "http_params_dataset_dedup.csv",
+        "license": "MIT",
+        "doi": "GitHub",
+        "source_url": "https://github.com/Morzeux/HttpParamsDataset",
+        "description": (
+            "Deduplicated sqli + norm HTTP query parameter values (XSS/CMDi/path-traversal excluded, "
+            "zero overlap with training data)."
+        ),
+    },
+    "web_attacks_csic_sqli": {
+        "id": "web_attacks_csic_sqli",
+        "name": "Web Attacks + CSIC 2010 (shengqin, deduplicated)",
+        "file": ROOT_DIR / "data" / "web_attacks_csic_sqli_dedup.csv",
+        "license": "Research / Public",
+        "doi": "HuggingFace",
+        "source_url": "https://huggingface.co/datasets/shengqin/web-attacks",
+        "description": (
+            "Deduplicated CSIC 2010 normal multi-parameter HTTP query strings + unique SQLi payloads "
+            "(XSS excluded, zero overlap with training data)."
+        ),
+    },
+    "sqliv5_adversarial": {
+        "id": "sqliv5_adversarial",
+        "name": "SQLiV5 Adversarial (WAF-A-MoLE, deduplicated)",
+        "file": ROOT_DIR / "data" / "sqliv5_adversarial_dedup.csv",
+        "license": "Public Research",
+        "doi": "GitHub",
+        "source_url": "https://github.com/nidnogg/sqliv5-dataset",
+        "description": (
+            "WAF-A-MoLE adversarial SQLi obfuscations plus valid SQL delta vs SQLiV3 "
+            "(zero overlap with training data)."
+        ),
+    },
+    "sqlmap_waf_bypasses": {
+        "id": "sqlmap_waf_bypasses",
+        "name": "sqlmap + libinjection + FuzzDB (attack-only)",
+        "file": ROOT_DIR / "data" / "sqlmap_and_waf_bypasses_dedup.csv",
+        "license": "GPL-2.0 / BSD / Public",
+        "doi": "GitHub",
+        "source_url": "https://github.com/sqlmapproject/sqlmap",
+        "description": (
+            "Attack-only sqlmap XML suites, libinjection bypasses, and FuzzDB SQLi probes "
+            "(recall evaluation only; no benign class)."
+        ),
+    },
+    "owasp_burp_sqli": {
+        "id": "owasp_burp_sqli",
+        "name": "OWASP Burp Intruder (attack-only)",
+        "file": ROOT_DIR / "data" / "owasp_burp_sqli_dedup.csv",
+        "license": "Public Research",
+        "doi": "HuggingFace",
+        "source_url": "https://huggingface.co/datasets/mahabharat/OWASP",
+        "description": (
+            "Attack-only Burp Suite Intruder SQLi parameter values captured against testphp.vulnweb.com "
+            "(recall evaluation only; no benign class)."
+        ),
+    },
 }
 
+EXTERNAL_RESULTS_PATH = ROOT_DIR / "ml" / "artifacts" / "external_benchmarks.json"
+
 _TRAIN_NORM_CACHE: set[str] | None = None
+_BENCHMARKS_META_CACHE: list[dict[str, Any]] | None = None
 
 router = APIRouter(prefix="/api/model", tags=["model-eval"])
 
@@ -63,6 +126,9 @@ def _get_train_norm_set() -> set[str]:
 
 @router.get("/external-benchmarks")
 def list_external_benchmarks() -> dict[str, Any]:
+    global _BENCHMARKS_META_CACHE
+    if _BENCHMARKS_META_CACHE is not None:
+        return {"benchmarks": _BENCHMARKS_META_CACHE}
     train_norm = _get_train_norm_set()
     items = []
     for meta in EXTERNAL_BENCHMARKS.values():
@@ -92,7 +158,19 @@ def list_external_benchmarks() -> dict[str, Any]:
             })
         except Exception:
             continue
+    _BENCHMARKS_META_CACHE = items
     return {"benchmarks": items}
+
+
+@router.get("/external-benchmarks/results")
+def get_external_benchmark_results() -> dict[str, Any]:
+    """Return precomputed 6-model benchmark matrix across all bundled external datasets."""
+    if not EXTERNAL_RESULTS_PATH.exists():
+        return {"generated_at": None, "threshold": 0.5, "models": [], "datasets": []}
+    try:
+        return json.loads(EXTERNAL_RESULTS_PATH.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to read external benchmark report: {exc}") from exc
 
 
 def _stream_external_eval_ndjson(

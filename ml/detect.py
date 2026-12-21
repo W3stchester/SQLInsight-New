@@ -1,4 +1,4 @@
-"""SQL-Sniffer scikit-learn inference, XAI, and live 5-model comparison.
+"""SQL-Sniffer scikit-learn inference, XAI, and live 6-model comparison.
 
 Run directly from CLI:
     python3 ml/detect.py "admin' OR '1'='1--"
@@ -29,8 +29,10 @@ MODEL_META = [
     ("linear_svm", "Linear SVM"),
     ("complement_nb", "Complement Naive Bayes"),
     ("random_forest", "Random Forest"),
+    ("hist_gradient_boosting", "HistGradientBoosting (GBDT)"),
     ("regex_baseline", "Regex Baseline"),
 ]
+STRUCTURAL_MODELS = {"random_forest", "hist_gradient_boosting"}
 VALID_MODELS = {m_id for m_id, _ in MODEL_META}
 DEFAULT_THRESHOLD = 0.5
 
@@ -56,6 +58,7 @@ def _load_bundle() -> dict:
         "linear_svm": joblib.load(MODELS_DIR / "linear_svm.joblib"),
         "complement_nb": joblib.load(MODELS_DIR / "complement_nb.joblib"),
         "random_forest": joblib.load(MODELS_DIR / "random_forest.joblib"),
+        "hist_gradient_boosting": joblib.load(MODELS_DIR / "hist_gradient_boosting.joblib"),
         "regex_baseline": RegexBaseline(),
     }
     svm_cal = models["linear_svm"]
@@ -118,6 +121,30 @@ def _explain_rf(S_row: np.ndarray, rf_model, top_k: int) -> list[dict]:
     ]
 
 
+def _explain_hgb(S_row: np.ndarray, hgb_model, base_proba: float, pred: int, top_k: int) -> list[dict]:
+    """Fast local leave-one-out explanation for HistGradientBoosting (no feature_importances_)."""
+    active = [i for i in range(len(STRUCTURAL_FEATURE_NAMES)) if S_row[i] != 0]
+    if not active:
+        return []
+    perturbed = np.repeat(S_row[None, :], len(active), axis=0)
+    for r, idx in enumerate(active):
+        perturbed[r, idx] = 0.0
+    deltas = base_proba - hgb_model.predict_proba(perturbed)[:, 1]
+    scored = [
+        (float(delta), STRUCTURAL_FEATURE_NAMES[idx], float(S_row[idx]))
+        for idx, delta in zip(active, deltas)
+        if (delta > 0 if pred == 1 else delta < 0)
+    ]
+    scored.sort(key=lambda t: abs(t[0]), reverse=True)
+    return [
+        {
+            "feature": f"s:{name}", "label": name, "kind": "structural",
+            "weight": round(delta, 4), "value": round(val, 4), "contribution": round(delta, 4),
+        }
+        for delta, name, val in scored[:top_k]
+    ]
+
+
 def _clamp_threshold(threshold: float | None) -> float:
     try:
         return max(0.05, min(0.95, round(float(threshold), 2))) if threshold is not None else DEFAULT_THRESHOLD
@@ -128,7 +155,7 @@ def _clamp_threshold(threshold: float | None) -> float:
 def _score_model(bundle: dict, model_id: str, raw: str, norm: str, X_row, S_mat: np.ndarray | None) -> tuple[float, float]:
     t0 = time.perf_counter()
     model = bundle["models"][model_id]
-    if model_id == "random_forest":
+    if model_id in STRUCTURAL_MODELS:
         proba = float(model.predict_proba(S_mat)[0, 1])
     elif model_id == "regex_baseline":
         proba = float(model.predict_one(norm or raw))
@@ -137,13 +164,18 @@ def _score_model(bundle: dict, model_id: str, raw: str, norm: str, X_row, S_mat:
     return proba, round((time.perf_counter() - t0) * 1000.0, 3)
 
 
-def _explain(bundle: dict, model_id: str, raw: str, norm: str, X_row, S_mat: np.ndarray | None, pred: int, top_k: int) -> list[dict]:
+def _explain(
+    bundle: dict, model_id: str, raw: str, norm: str, X_row, S_mat: np.ndarray | None,
+    pred: int, proba: float, top_k: int,
+) -> list[dict]:
     if model_id == "logistic_regression":
         return _explain_linear(X_row, bundle["lr_coef"], bundle["feature_names"], pred, top_k)
     if model_id == "linear_svm" and bundle["svm_coef"] is not None:
         return _explain_linear(X_row, bundle["svm_coef"], bundle["feature_names"], pred, top_k)
     if model_id == "random_forest" and S_mat is not None:
         return _explain_rf(S_mat[0], bundle["models"]["random_forest"], top_k)
+    if model_id == "hist_gradient_boosting" and S_mat is not None:
+        return _explain_hgb(S_mat[0], bundle["models"]["hist_gradient_boosting"], proba, pred, top_k)
     if model_id == "regex_baseline":
         rules = bundle["models"]["regex_baseline"].matched_rules(norm or raw)
         return [
@@ -154,7 +186,7 @@ def _explain(bundle: dict, model_id: str, raw: str, norm: str, X_row, S_mat: np.
 
 
 def compare_models(query: str | None, threshold: float | None = None) -> dict:
-    """Score one query across all 5 models (4 scikit-learn + Regex Baseline)."""
+    """Score one query across all 6 models (5 scikit-learn + Regex Baseline)."""
     t_all = time.perf_counter()
     raw = "" if query is None else str(query)
     norm = normalize_query(raw)
@@ -204,11 +236,11 @@ def detect(
 
     bundle = _load_bundle()
     X_row = bundle["vectorizer"].transform([norm])
-    S_mat = extract_structural_matrix([raw]) if chosen == "random_forest" else None
+    S_mat = extract_structural_matrix([raw]) if chosen in STRUCTURAL_MODELS else None
 
     proba, _ = _score_model(bundle, chosen, raw, norm, X_row, S_mat)
     pred = int(proba >= thresh)
-    explanation = _explain(bundle, chosen, raw, norm, X_row, S_mat, pred, top_k)
+    explanation = _explain(bundle, chosen, raw, norm, X_row, S_mat, pred, proba, top_k)
 
     payload = {
         "query": raw,
@@ -252,7 +284,7 @@ def detect_batch(
 
     X = None
     S_mat = None
-    if chosen == "random_forest":
+    if chosen in STRUCTURAL_MODELS:
         S_mat = extract_structural_matrix(raws)
         probas = model.predict_proba(S_mat)[:, 1]
     elif chosen == "regex_baseline":
@@ -272,6 +304,8 @@ def detect_batch(
             explanation = _explain_linear_csr(X, i, coef, names, pred, top_k)
         elif chosen == "random_forest" and S_mat is not None and (pred == 1 or explain_normal):
             explanation = _explain_rf(S_mat[i], model, top_k)
+        elif chosen == "hist_gradient_boosting" and S_mat is not None and (pred == 1 or explain_normal):
+            explanation = _explain_hgb(S_mat[i], model, proba, pred, top_k)
         elif chosen == "regex_baseline" and (pred == 1 or explain_normal):
             explanation = [
                 {"feature": f"rule:{r}", "label": r, "kind": "regex-rule", "weight": 1.0, "value": 1.0, "contribution": 1.0}

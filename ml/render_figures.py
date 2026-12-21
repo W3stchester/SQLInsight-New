@@ -25,6 +25,7 @@ PALETTE = {
     "linear_svm": "#0f766e",
     "complement_nb": "#d97706",
     "random_forest": "#7c3aed",
+    "hist_gradient_boosting": "#0891b2",
     "regex_baseline": "#dc2626",
 }
 
@@ -217,7 +218,11 @@ def build_model_comparison(m: dict) -> str:
             y = pt + ph - bh
             svg.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{bw:.1f}" height="{bh:.1f}" rx="3" fill="{color}"/>')
             svg.append(f'<text x="{x + bw / 2:.1f}" y="{y - 7:.1f}" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1e293b">{val:.1f}</text>')
-        short_name = c["name"].replace("Complement ", "Comp. ")
+        short_name = (
+            c["name"]
+            .replace("Complement ", "Comp. ")
+            .replace("HistGradientBoosting (GBDT)", "HGB (GBDT)")
+        )
         svg.append(f'<text x="{gx:.1f}" y="{pt + ph + 22}" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0f172a">{html.escape(short_name)}</text>')
         svg.append(f'<text x="{gx:.1f}" y="{pt + ph + 40}" text-anchor="middle" font-size="11" fill="#64748b">FPR {c["fpr"]:.2f}% · {c["latency_ms"]:.2f} ms</text>')
 
@@ -227,7 +232,7 @@ def build_model_comparison(m: dict) -> str:
         svg.append(f'<rect x="{lx}" y="10" width="14" height="14" rx="3" fill="{color}"/>')
         svg.append(f'<text x="{lx + 20}" y="22" font-size="13" font-weight="600" fill="#0f172a">{label}</text>')
 
-    sub = f"4 scikit-learn models vs Regex Baseline on the same {m['dataset']['test_size']:,}-row unseen test set · {m['generated_at']}"
+    sub = f"5 scikit-learn models vs Regex Baseline on the same {m['dataset']['test_size']:,}-row unseen test set · {m['generated_at']}"
     return _page_shell("Model Comparison — Precision, Recall & F1", sub, f'<svg viewBox="0 0 {W} {H}">{"".join(svg)}</svg>')
 
 

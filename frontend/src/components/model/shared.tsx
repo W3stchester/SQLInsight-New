@@ -6,6 +6,7 @@ export const MODEL_COLORS: Record<string, string> = {
   linear_svm: '#a78bfa',
   complement_nb: '#f59e0b',
   random_forest: '#10b981',
+  hist_gradient_boosting: '#06b6d4',
   regex_baseline: '#f43f5e',
 }
 

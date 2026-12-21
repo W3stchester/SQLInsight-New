@@ -275,6 +275,45 @@ export interface ExternalBenchmarkInfo {
   overlap_pct: number
 }
 
+export interface ExternalBenchmarkModelMetrics {
+  name: string
+  tp: number
+  tn: number
+  fp: number
+  fn: number
+  accuracy: number
+  precision: number | null
+  recall: number | null
+  f1: number | null
+  fpr: number | null
+  roc_auc: number | null
+  pr_auc: number | null
+  elapsed_ms: number
+  avg_latency_ms: number
+}
+
+export interface ExternalBenchmarkDatasetResult {
+  id: string
+  name: string
+  file: string
+  kind: string
+  description: string
+  rows: number
+  positives: number
+  negatives: number
+  single_class: boolean
+  overlap_with_train: number
+  overlap_pct: number
+  models: Record<string, ExternalBenchmarkModelMetrics>
+}
+
+export interface ExternalBenchmarkResultsResponse {
+  generated_at: string | null
+  threshold: number
+  models: Array<{ id: string; name: string }>
+  datasets: ExternalBenchmarkDatasetResult[]
+}
+
 export interface ExternalEvalErrorSample {
   query: string
   normalized_query: string

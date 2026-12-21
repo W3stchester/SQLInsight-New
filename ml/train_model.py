@@ -23,7 +23,7 @@ except ImportError:
 import numpy as np  # noqa: E402
 import sklearn  # noqa: E402
 from sklearn.calibration import CalibratedClassifierCV  # noqa: E402
-from sklearn.ensemble import RandomForestClassifier  # noqa: E402
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier  # noqa: E402
 from sklearn.linear_model import LogisticRegression  # noqa: E402
 from sklearn.metrics import precision_recall_curve, roc_curve  # noqa: E402
 from sklearn.model_selection import GroupKFold, GroupShuffleSplit, StratifiedKFold, train_test_split  # noqa: E402
@@ -34,6 +34,7 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR))
 
 from ml.baseline_regex import RegexBaseline  # noqa: E402
+from ml.hard_negatives import HARD_NEGATIVE_COUNT, HARD_NEGATIVE_SEED, generate_benign_http_params  # noqa: E402
 from ml.metrics import evaluate_predictions, threshold_sweep  # noqa: E402
 from ml.obfuscation_set import EXTERNAL_OOD_BENCHMARK, OBFUSCATION_BENCHMARK  # noqa: E402
 from ml.preprocess import (  # noqa: E402
@@ -55,8 +56,8 @@ CV_KEYS = ("accuracy", "precision", "recall", "f1", "roc_auc")
 HELD_KEYS = ("accuracy", "precision", "recall", "f1", "fpr", "roc_auc", "pr_auc")
 
 
-def _build_models(seed: int, rf_trees: int = 120) -> list[tuple[str, str, str, str, str, object]]:
-    """Single source of truth for all 4 scikit-learn models: (id, name, label, color, input_kind, estimator)."""
+def _build_models(seed: int, rf_trees: int = 120, hgb_iters: int = 200) -> list[tuple[str, str, str, str, str, object]]:
+    """Single source of truth for all 5 scikit-learn models: (id, name, label, color, input_kind, estimator)."""
     return [
         (
             "logistic_regression", "Logistic Regression", "sklearn LogisticRegression (L2)",
@@ -81,6 +82,14 @@ def _build_models(seed: int, rf_trees: int = 120) -> list[tuple[str, str, str, s
             RandomForestClassifier(
                 n_estimators=rf_trees, max_depth=16, min_samples_leaf=2,
                 class_weight="balanced", random_state=seed, n_jobs=-1,
+            ),
+        ),
+        (
+            "hist_gradient_boosting", "HistGradientBoosting (GBDT)", "sklearn HistGradientBoosting (XGBoost-family GBDT)",
+            "#0891b2", "structural",
+            HistGradientBoostingClassifier(
+                max_iter=hgb_iters, learning_rate=0.06, max_depth=7,
+                l2_regularization=1.0, random_state=seed,
             ),
         ),
     ]
@@ -244,7 +253,9 @@ def _write_thesis_tables(metrics: dict) -> None:
         f"- Source: `{ds['file']}` | Raw: **{ds['raw_rows']:,}** | Unique: **{ds['unique_rows']:,}** | "
         f"Duplicates removed: **{ds['duplicates_removed']:,}** | Conflicts dropped: **{ds['label_conflicts_dropped']:,}** | "
         f"Train/Test overlap: **{ds['leakage_overlap']}**",
-        f"- Benign keyword bias: `{ba['benign_with_select']:,}` `SELECT`, `{ba['benign_with_union_select']:,}` `UNION SELECT`, `{ba['benign_with_wp_prefix']:,}` `wp_`.", "",
+        f"- Benign keyword bias: `{ba['benign_with_select']:,}` `SELECT`, `{ba['benign_with_union_select']:,}` `UNION SELECT`, `{ba['benign_with_wp_prefix']:,}` `wp_`.",
+        f"- Training-only benign HTTP hard negatives: **`{metrics['hard_negative_augmentation']['count']:,}`** synthetic samples (`0` in test/validation folds; `0` overlap with external benchmark).",
+        "- Gradient Boosting note: `xgboost` is unavailable in the offline runtime environment, so scikit-learn's native `HistGradientBoostingClassifier` (XGBoost/LightGBM-family GBDT) is evaluated.", "",
         "## 2. Model Comparison (Same Unseen Held-Out Test Set)", "",
         "| Model | Accuracy | Precision | Recall | F1 | FPR | ROC-AUC | PR-AUC | FP | FN | Latency (ms) | Size (KB) |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
@@ -322,11 +333,29 @@ def main() -> None:
     leakage = check_leakage(q_tr, q_te)
     assert leakage["overlap_count"] == 0, "Data leakage detected between train and test!"
 
-    # 2. Fit TF-IDF FeatureUnion on train split only (prevents data leakage)
+    # Domain-general benign HTTP parameter hard negatives (training splits/folds ONLY)
+    hard_negs = generate_benign_http_params(HARD_NEGATIVE_COUNT, HARD_NEGATIVE_SEED)
+    hn_norm = prepare_texts(hard_negs, True)
+    hn_S = extract_structural_matrix(hard_negs)
+    hn_y = np.zeros(len(hard_negs), dtype=int)
+
+    # Verify zero overlap with external benchmark when present
+    ext_overlap_hn = 0
+    ext_csv = ROOT_DIR / "data" / "external_webinject2026_sqli.csv"
+    if ext_csv.exists():
+        import pandas as pd
+        ext_norm_set = set(prepare_texts(pd.read_csv(ext_csv)["query"].astype(str).tolist(), True))
+        ext_overlap_hn = len(set(hn_norm) & ext_norm_set)
+        assert ext_overlap_hn == 0, f"Hard-negative overlap with external test set: {ext_overlap_hn}"
+
+    # 2. Fit TF-IDF FeatureUnion on train split (+ training-only hard negatives)
     vectorizer = build_tfidf_vectorizer(min_df=2)
-    X_tr = vectorizer.fit_transform(prepare_texts(q_tr, True))
+    q_tr_norm = prepare_texts(q_tr, True)
+    X_tr = vectorizer.fit_transform(q_tr_norm + hn_norm)
     X_te = vectorizer.transform(prepare_texts(q_te, True))
-    S_tr, S_te = extract_structural_matrix(q_tr), extract_structural_matrix(q_te)
+    S_tr = np.vstack([extract_structural_matrix(q_tr), hn_S])
+    S_te = extract_structural_matrix(q_te)
+    y_tr_aug = np.concatenate([y_tr, hn_y])
 
     ood_q = [q for q, _ in EXTERNAL_OOD_BENCHMARK]
     ood_y = np.asarray([y for _, y in EXTERNAL_OOD_BENCHMARK], dtype=int)
@@ -334,12 +363,12 @@ def main() -> None:
     ood_S = extract_structural_matrix(ood_q)
     latency_sample = q_te[:400]
 
-    # 3. Train, save, and evaluate all 4 scikit-learn models + Regex Baseline
+    # 3. Train, save, and evaluate all 5 scikit-learn models + Regex Baseline
     comparison, ood_rows, plot_scores, trained = [], [], {}, {}
     for m_id, name, label, color, kind, est in _build_models(RANDOM_STATE):
         X_fit, X_eval, X_ood = (S_tr, S_te, ood_S) if kind == "structural" else (X_tr, X_te, ood_X)
         t_fit = time.perf_counter()
-        est.fit(X_fit, y_tr)
+        est.fit(X_fit, y_tr_aug)
         train_s = round(time.perf_counter() - t_fit, 2)
 
         scores = est.predict_proba(X_eval)[:, 1]
@@ -385,18 +414,20 @@ def main() -> None:
     best_f1 = max(under_1, key=lambda r: (r["f1"], r["recall"], -r["fpr"]))
     best_rec = max(under_1, key=lambda r: (r["recall"], r["f1"]))
 
-    # 4. 5-Fold Stratified Cross-Validation (vectorizer refit inside every fold)
+    # 4. 5-Fold Stratified Cross-Validation (vectorizer refit + hard negatives inside train folds ONLY)
     skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE)
     norm_all, S_all = prepare_texts(queries, True), extract_structural_matrix(queries)
     cv_raw = {name: {k: [] for k in CV_KEYS} for _, name, *_ in _build_models(RANDOM_STATE)}
 
     for fold_i, (fi_tr, fi_va) in enumerate(skf.split(np.zeros(len(labels)), labels)):
         fvec = build_tfidf_vectorizer(min_df=2)
-        fX_tr = fvec.fit_transform([norm_all[i] for i in fi_tr])
+        fX_tr = fvec.fit_transform([norm_all[i] for i in fi_tr] + hn_norm)
         fX_va = fvec.transform([norm_all[i] for i in fi_va])
-        for _id, name, _lbl, _col, kind, est in _build_models(RANDOM_STATE + fold_i, rf_trees=80):
-            X_f_tr, X_f_va = (S_all[fi_tr], S_all[fi_va]) if kind == "structural" else (fX_tr, fX_va)
-            est.fit(X_f_tr, labels[fi_tr])
+        fS_tr = np.vstack([S_all[fi_tr], hn_S])
+        fy_tr = np.concatenate([labels[fi_tr], hn_y])
+        for _id, name, _lbl, _col, kind, est in _build_models(RANDOM_STATE + fold_i, rf_trees=80, hgb_iters=120):
+            X_f_tr, X_f_va = (fS_tr, S_all[fi_va]) if kind == "structural" else (fX_tr, fX_va)
+            est.fit(X_f_tr, fy_tr)
             res = evaluate_predictions(labels[fi_va], est.predict_proba(X_f_va)[:, 1])
             for k in CV_KEYS:
                 cv_raw[name][k].append(res[k])
@@ -413,19 +444,19 @@ def main() -> None:
 
     gss = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=RANDOM_STATE)
     g_tr_idx, g_te_idx = next(gss.split(np.zeros(len(labels)), labels, groups))
-    g_q_tr, g_y_tr = [queries[i] for i in g_tr_idx], labels[g_tr_idx]
     g_q_te, g_y_te = [queries[i] for i in g_te_idx], labels[g_te_idx]
     assert set(groups[g_tr_idx].tolist()).isdisjoint(set(groups[g_te_idx].tolist())), "Group leakage!"
 
     g_vec = build_tfidf_vectorizer(min_df=2)
-    g_X_tr = g_vec.fit_transform([norm_all[i] for i in g_tr_idx])
+    g_X_tr = g_vec.fit_transform([norm_all[i] for i in g_tr_idx] + hn_norm)
     g_X_te = g_vec.transform([norm_all[i] for i in g_te_idx])
-    g_S_tr, g_S_te = S_all[g_tr_idx], S_all[g_te_idx]
+    g_S_tr, g_S_te = np.vstack([S_all[g_tr_idx], hn_S]), S_all[g_te_idx]
+    g_y_tr_aug = np.concatenate([labels[g_tr_idx], hn_y])
 
     group_shuffle_rows = []
     for m_id, name, _lbl, _col, kind, est in _build_models(RANDOM_STATE):
         X_f_tr, X_f_va = (g_S_tr, g_S_te) if kind == "structural" else (g_X_tr, g_X_te)
-        est.fit(X_f_tr, g_y_tr)
+        est.fit(X_f_tr, g_y_tr_aug)
         ev = evaluate_predictions(g_y_te, est.predict_proba(X_f_va)[:, 1])
         group_shuffle_rows.append({"id": m_id, "name": name, **{k: ev[k] for k in HELD_KEYS}, "confusion_matrix": ev["confusion_matrix"]})
 
@@ -436,11 +467,13 @@ def main() -> None:
     gcv_raw = {name: {k: [] for k in CV_KEYS} for _, name, *_ in _build_models(RANDOM_STATE)}
     for fold_i, (fi_tr, fi_va) in enumerate(gkf.split(np.zeros(len(labels)), labels, groups)):
         fvec = build_tfidf_vectorizer(min_df=2)
-        fX_tr = fvec.fit_transform([norm_all[i] for i in fi_tr])
+        fX_tr = fvec.fit_transform([norm_all[i] for i in fi_tr] + hn_norm)
         fX_va = fvec.transform([norm_all[i] for i in fi_va])
-        for _id, name, _lbl, _col, kind, est in _build_models(RANDOM_STATE + 100 + fold_i, rf_trees=80):
-            X_f_tr, X_f_va = (S_all[fi_tr], S_all[fi_va]) if kind == "structural" else (fX_tr, fX_va)
-            est.fit(X_f_tr, labels[fi_tr])
+        fS_tr = np.vstack([S_all[fi_tr], hn_S])
+        fy_tr = np.concatenate([labels[fi_tr], hn_y])
+        for _id, name, _lbl, _col, kind, est in _build_models(RANDOM_STATE + 100 + fold_i, rf_trees=80, hgb_iters=120):
+            X_f_tr, X_f_va = (fS_tr, S_all[fi_va]) if kind == "structural" else (fX_tr, fX_va)
+            est.fit(X_f_tr, fy_tr)
             res = evaluate_predictions(labels[fi_va], est.predict_proba(X_f_va)[:, 1])
             for k in CV_KEYS:
                 gcv_raw[name][k].append(res[k])
@@ -459,7 +492,7 @@ def main() -> None:
     # 5. Normalization Ablation Study (Raw vs. Normalized)
     raw_vec = build_tfidf_vectorizer(min_df=2)
     raw_lr = LogisticRegression(C=5.0, max_iter=1000, class_weight="balanced", solver="lbfgs", random_state=RANDOM_STATE)
-    raw_lr.fit(raw_vec.fit_transform(prepare_texts(q_tr, False)), y_tr)
+    raw_lr.fit(raw_vec.fit_transform(prepare_texts(q_tr + hard_negs, False)), y_tr_aug)
     raw_held = evaluate_predictions(y_te, raw_lr.predict_proba(raw_vec.transform(prepare_texts(q_te, False)))[:, 1])
     ablation = {
         "raw": {"held_out": {k: raw_held[k] for k in HELD_KEYS}, "obfuscation": _eval_obfuscation(raw_vec, raw_lr, False)},
@@ -473,8 +506,15 @@ def main() -> None:
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "python_version": f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
         "sklearn_version": sklearn.__version__,
-        "engine_note": f"Standard scikit-learn {sklearn.__version__} ML engine (joblib artifacts); single authoritative Python engine.",
+        "engine_note": f"Standard scikit-learn {sklearn.__version__} ML engine (joblib artifacts). xgboost is unavailable offline; HistGradientBoostingClassifier (GBDT) is evaluated alongside LR, Linear SVM, CNB, Random Forest, and Regex.",
         "attack_type_note": "Post-detection rule tagging (Regex), NOT multi-class ML.",
+        "hard_negative_augmentation": {
+            "generator": "ml/hard_negatives.py (domain-general benign HTTP parameters)",
+            "count": len(hard_negs),
+            "seed": HARD_NEGATIVE_SEED,
+            "applied_to": "training splits/folds ONLY (0 in held-out test/validation)",
+            "external_overlap": ext_overlap_hn,
+        },
         "model": "LogisticRegression",
         "model_params": {
             "solver": "lbfgs", "C": 5.0, "max_iter": 1000, "class_weight": "balanced",
@@ -492,7 +532,8 @@ def main() -> None:
         "dataset": {
             "file": "Modified_SQL_Dataset.csv", **dedup_stats,
             "positive_rows": pos_count, "negative_rows": int(len(labels) - pos_count),
-            "train_size": len(q_tr), "test_size": len(q_te),
+            "train_size": len(q_tr), "train_size_with_hard_negatives": int(len(y_tr_aug)),
+            "test_size": len(q_te),
             "leakage_overlap": leakage["overlap_count"], "bias_audit": bias_audit,
         },
         "headline": {**{k: lr_eval[k] for k in HELD_KEYS}, "latency_ms": lr_lat, "model_size_kb": lr_size_kb},

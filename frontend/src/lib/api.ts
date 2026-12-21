@@ -8,6 +8,7 @@ import type {
   EventFilterParams,
   EventsResponse,
   ExternalBenchmarkInfo,
+  ExternalBenchmarkResultsResponse,
   ExternalEvalResponse,
   HealthResponse,
   ModelResponse,
@@ -136,6 +137,9 @@ export async function patchEventReview(
 
 export const getExternalBenchmarks = (signal?: AbortSignal) =>
   getJson<{ benchmarks: ExternalBenchmarkInfo[] }>('/api/model/external-benchmarks', signal)
+
+export const getExternalBenchmarkResults = (signal?: AbortSignal) =>
+  getJson<ExternalBenchmarkResultsResponse>('/api/model/external-benchmarks/results', signal)
 
 export async function evaluateExternalDatasetStream(
   options: {

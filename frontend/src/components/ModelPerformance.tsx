@@ -36,6 +36,7 @@ export default function ModelPerformance({
     { id: 'linear_svm', name: 'Linear SVM' },
     { id: 'complement_nb', name: 'Complement Naive Bayes' },
     { id: 'random_forest', name: 'Random Forest' },
+    { id: 'hist_gradient_boosting', name: 'HistGradientBoosting (GBDT)' },
     { id: 'regex_baseline', name: 'Regex Baseline' },
   ]
 

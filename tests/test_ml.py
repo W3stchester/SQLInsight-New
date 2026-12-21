@@ -166,18 +166,32 @@ class TestSklearnDetectionAndCompare(unittest.TestCase):
         self.assertEqual(res["verdict"], "Normal")
         self.assertIsNone(res["attack_type"])
 
-    def test_live_five_model_comparison(self) -> None:
+    def test_live_six_model_comparison(self) -> None:
         comp = compare_models("admin' OR '1'='1'--", threshold=0.70)
-        self.assertEqual(len(comp["models"]), 5)
+        self.assertEqual(len(comp["models"]), 6)
         ids = {m["id"] for m in comp["models"]}
         self.assertEqual(
             ids,
-            {"logistic_regression", "linear_svm", "complement_nb", "random_forest", "regex_baseline"},
+            {
+                "logistic_regression", "linear_svm", "complement_nb",
+                "random_forest", "hist_gradient_boosting", "regex_baseline",
+            },
         )
         for m in comp["models"]:
             self.assertIn(m["verdict"], ("Suspicious", "Normal"))
             self.assertGreaterEqual(m["confidence"], 0.0)
             self.assertLessEqual(m["confidence"], 1.0)
+
+    def test_hard_negatives_zero_external_overlap(self) -> None:
+        import pandas as pd
+        from pathlib import Path
+        from ml.hard_negatives import generate_benign_http_params
+        from ml.normalize import normalize_query
+
+        ext_csv = Path(__file__).resolve().parents[1] / "data" / "external_webinject2026_sqli.csv"
+        ext_norm = {normalize_query(q) for q in pd.read_csv(ext_csv)["query"].astype(str).tolist()}
+        hn_norm = {normalize_query(q) for q in generate_benign_http_params()}
+        self.assertEqual(len(hn_norm & ext_norm), 0)
 
 
 if __name__ == "__main__":

@@ -1,11 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertCircle, Download, Globe, Loader2, Play, Upload } from 'lucide-react'
-import { evaluateExternalDatasetStream, getExternalBenchmarks } from '../../lib/api'
+import { AlertCircle, Download, Globe, Loader2, Play, Table2, Upload } from 'lucide-react'
+import {
+  evaluateExternalDatasetStream,
+  getExternalBenchmarkResults,
+  getExternalBenchmarks,
+} from '../../lib/api'
 import { formatIsoInTimeZone, getTimeZoneDisplayName } from '../../lib/format'
 import { useTimeZone } from '../../lib/timezone'
-import type { ExternalBenchmarkInfo, ExternalEvalProgress, ExternalEvalResponse } from '../../types'
+import type {
+  ExternalBenchmarkInfo,
+  ExternalBenchmarkResultsResponse,
+  ExternalEvalProgress,
+  ExternalEvalResponse,
+} from '../../types'
 import EvaluationProgress from '../EvaluationProgress'
 import { Metric } from './shared'
+
+const SHORT_MODEL_NAMES: Record<string, string> = {
+  logistic_regression: 'LogReg',
+  linear_svm: 'Linear SVM',
+  complement_nb: 'Comp. NB',
+  random_forest: 'Rand. Forest',
+  hist_gradient_boosting: 'HGB (GBDT)',
+  regex_baseline: 'Regex',
+}
 
 export default function ExternalDatasetPanel({
   modelId,
@@ -20,6 +38,8 @@ export default function ExternalDatasetPanel({
   const fileRef = useRef<HTMLInputElement | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const [benchmarks, setBenchmarks] = useState<ExternalBenchmarkInfo[]>([])
+  const [selectedBenchmarkId, setSelectedBenchmarkId] = useState('webinject2026_sqli')
+  const [matrix, setMatrix] = useState<ExternalBenchmarkResultsResponse | null>(null)
   const [evalModelId, setEvalModelId] = useState(modelId)
   const [evalThreshold, setEvalThreshold] = useState(threshold)
   const [busy, setBusy] = useState(false)
@@ -36,13 +56,26 @@ export default function ExternalDatasetPanel({
   useEffect(() => {
     const controller = new AbortController()
     getExternalBenchmarks(controller.signal)
-      .then((res) => setBenchmarks(res.benchmarks))
+      .then((res) => {
+        setBenchmarks(res.benchmarks)
+        if (res.benchmarks.length > 0 && !res.benchmarks.some((b) => b.id === selectedBenchmarkId)) {
+          setSelectedBenchmarkId(res.benchmarks[0].id)
+        }
+      })
+      .catch(() => {})
+    getExternalBenchmarkResults(controller.signal)
+      .then((res) => {
+        if (res.datasets.length > 0) setMatrix(res)
+      })
       .catch(() => {})
     return () => {
       controller.abort()
       abortRef.current?.abort()
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  const selectedBenchmark = benchmarks.find((b) => b.id === selectedBenchmarkId) ?? benchmarks[0] ?? null
 
   function cancelEval() {
     abortRef.current?.abort()
@@ -102,15 +135,15 @@ export default function ExternalDatasetPanel({
   }
 
   return (
-    <div className="rounded-md border border-[rgba(148,163,184,0.16)] bg-[#0e121a] p-4">
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+    <div className="space-y-4 rounded-md border border-[rgba(148,163,184,0.16)] bg-[#0e121a] p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#f1f5f9]">
             <Globe className="h-3.5 w-3.5 text-[#38bdf8]" />
             <span>External Dataset Testing (No Retraining)</span>
           </div>
           <p className="mt-0.5 text-[11px] text-[#8b95a7]">
-            Evaluate an independent labeled CSV against the frozen trained model without retraining or modifying stored events.
+            Evaluate any bundled independent dataset or uploaded labeled CSV against frozen trained models without retraining or modifying stored events.
           </p>
         </div>
         {result && (
@@ -125,7 +158,7 @@ export default function ExternalDatasetPanel({
         )}
       </div>
 
-      <div className="mb-3 flex flex-wrap items-center gap-2.5">
+      <div className="flex flex-wrap items-center gap-2.5">
         <select
           aria-label="Model for external evaluation"
           value={evalModelId}
@@ -136,6 +169,21 @@ export default function ExternalDatasetPanel({
             <option key={m.id} value={m.id}>{m.name}</option>
           ))}
         </select>
+
+        {benchmarks.length > 0 && (
+          <select
+            aria-label="Bundled external dataset"
+            value={selectedBenchmarkId}
+            onChange={(e) => setSelectedBenchmarkId(e.target.value)}
+            className="h-8 max-w-[300px] rounded-md border border-[rgba(148,163,184,0.2)] bg-[#0c1017] px-2.5 text-[12px] text-[#f1f5f9] outline-none"
+          >
+            {benchmarks.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name} ({b.rows.toLocaleString()})
+              </option>
+            ))}
+          </select>
+        )}
 
         <label className="flex items-center gap-1.5 rounded-md border border-[rgba(148,163,184,0.2)] bg-[#0c1017] px-2.5 py-1 text-[11.5px] text-[#8b95a7]">
           <span>Threshold:</span>
@@ -150,18 +198,17 @@ export default function ExternalDatasetPanel({
           />
         </label>
 
-        {benchmarks.map((b) => (
+        {selectedBenchmark && (
           <button
-            key={b.id}
             type="button"
             disabled={busy}
-            onClick={() => void runStream({ bundled_id: b.id }, 'External evaluation failed')}
+            onClick={() => void runStream({ bundled_id: selectedBenchmark.id }, 'External evaluation failed')}
             className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[#3b82f6] px-3 text-[12px] font-semibold text-white transition hover:bg-[#2563eb] disabled:opacity-45"
           >
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-            <span>Run bundled ({b.rows} rows)</span>
+            <span>Run bundled ({selectedBenchmark.rows.toLocaleString()} rows)</span>
           </button>
-        ))}
+        )}
 
         <input ref={fileRef} type="file" accept=".csv,text/csv" onChange={handleUpload} className="hidden" />
         <button
@@ -177,7 +224,6 @@ export default function ExternalDatasetPanel({
 
       {busy && progress && (
         <EvaluationProgress
-          className="mb-3"
           done={progress.done}
           total={progress.total}
           busy={busy}
@@ -188,25 +234,25 @@ export default function ExternalDatasetPanel({
       )}
 
       {cancelled && !busy && (
-        <div className="mb-3 rounded-md border border-[rgba(245,158,11,0.3)] bg-amber-500/10 px-3 py-2 text-[12px] text-amber-300">
+        <div className="rounded-md border border-[rgba(245,158,11,0.3)] bg-amber-500/10 px-3 py-2 text-[12px] text-amber-300">
           External evaluation cancelled by user.
         </div>
       )}
 
-      {benchmarks.length > 0 && (
-        <div className="mb-3 space-y-1 text-[11px] text-[#8b95a7]">
-          {benchmarks.map((b) => (
-            <div key={b.id} className="rounded border border-[rgba(148,163,184,0.12)] bg-[#0c1017] px-3 py-2">
-              <strong className="text-[#cbd5e1]">{b.name}</strong> ({b.license}, DOI: <code className="font-mono text-[#7dd3fc]">{b.doi}</code>) —{' '}
-              {b.positives} SQLi / {b.negatives} benign, train overlap:{' '}
-              <strong className="font-mono text-[#6ee7b7]">{b.overlap_with_train} ({b.overlap_pct}%)</strong>. {b.description}
-            </div>
-          ))}
+      {selectedBenchmark && (
+        <div className="rounded border border-[rgba(148,163,184,0.12)] bg-[#0c1017] px-3 py-2 text-[11px] text-[#8b95a7]">
+          <strong className="text-[#cbd5e1]">{selectedBenchmark.name}</strong> ({selectedBenchmark.license},{' '}
+          <code className="font-mono text-[#7dd3fc]">{selectedBenchmark.doi}</code>) —{' '}
+          {selectedBenchmark.positives.toLocaleString()} SQLi / {selectedBenchmark.negatives.toLocaleString()} benign, train overlap:{' '}
+          <strong className="font-mono text-[#6ee7b7]">
+            {selectedBenchmark.overlap_with_train} ({selectedBenchmark.overlap_pct}%)
+          </strong>
+          . {selectedBenchmark.description}
         </div>
       )}
 
       {error && (
-        <div role="alert" className="mb-3 flex items-center gap-2 rounded-md border border-[rgba(244,63,94,0.3)] bg-rose-500/10 px-3 py-2 text-[12px] text-rose-300">
+        <div role="alert" className="flex items-center gap-2 rounded-md border border-[rgba(244,63,94,0.3)] bg-rose-500/10 px-3 py-2 text-[12px] text-rose-300">
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{error}</span>
         </div>
@@ -227,20 +273,20 @@ export default function ExternalDatasetPanel({
           </div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
             <Metric label="Accuracy" value={`${result.accuracy.toFixed(1)}%`} />
-            <Metric label="Precision" value={`${result.precision.toFixed(1)}%`} />
+            <Metric label="Precision" value={result.negatives > 0 ? `${result.precision.toFixed(1)}%` : '—'} />
             <Metric label="Recall" value={`${result.recall.toFixed(1)}%`} accent={result.recall >= 90 ? 'text-[#6ee7b7]' : 'text-amber-300'} />
-            <Metric label="F1" value={`${result.f1.toFixed(1)}%`} accent="text-[#7dd3fc]" />
-            <Metric label="FPR" value={`${result.fpr.toFixed(1)}%`} accent={result.fpr <= 5 ? 'text-[#6ee7b7]' : 'text-[#fda4af]'} />
-            <Metric label="ROC-AUC" value={`${result.roc_auc.toFixed(1)}%`} />
+            <Metric label="F1" value={result.negatives > 0 ? `${result.f1.toFixed(1)}%` : '—'} accent="text-[#7dd3fc]" />
+            <Metric label="FPR" value={result.negatives > 0 ? `${result.fpr.toFixed(1)}%` : '—'} accent={result.fpr <= 5 ? 'text-[#6ee7b7]' : 'text-[#fda4af]'} />
+            <Metric label="ROC-AUC" value={result.negatives > 0 ? `${result.roc_auc.toFixed(1)}%` : '—'} />
             <Metric label="Overlap" value={`${result.overlap_with_train}`} />
             <Metric label="Avg ms" value={`${result.avg_latency_ms.toFixed(2)}`} />
           </div>
 
           <div className="grid grid-cols-4 gap-2 text-center font-mono text-[12px]">
-            <div className="rounded border border-[rgba(16,185,129,0.25)] bg-emerald-500/[0.06] py-1.5 text-[#6ee7b7]">TP: {result.tp}</div>
-            <div className="rounded border border-[rgba(16,185,129,0.25)] bg-emerald-500/[0.06] py-1.5 text-[#6ee7b7]">TN: {result.tn}</div>
-            <div className="rounded border border-[rgba(244,63,94,0.25)] bg-rose-500/[0.06] py-1.5 text-[#fda4af]">FP: {result.fp}</div>
-            <div className="rounded border border-[rgba(244,63,94,0.25)] bg-rose-500/[0.06] py-1.5 text-[#fda4af]">FN: {result.fn}</div>
+            <div className="rounded border border-[rgba(16,185,129,0.25)] bg-emerald-500/[0.06] py-1.5 text-[#6ee7b7]">TP: {result.tp.toLocaleString()}</div>
+            <div className="rounded border border-[rgba(16,185,129,0.25)] bg-emerald-500/[0.06] py-1.5 text-[#6ee7b7]">TN: {result.tn.toLocaleString()}</div>
+            <div className="rounded border border-[rgba(244,63,94,0.25)] bg-rose-500/[0.06] py-1.5 text-[#fda4af]">FP: {result.fp.toLocaleString()}</div>
+            <div className="rounded border border-[rgba(244,63,94,0.25)] bg-rose-500/[0.06] py-1.5 text-[#fda4af]">FN: {result.fn.toLocaleString()}</div>
           </div>
 
           {result.by_category.length > 0 && (
@@ -283,6 +329,92 @@ export default function ExternalDatasetPanel({
               )}
             </div>
           )}
+        </div>
+      )}
+
+      {matrix && matrix.datasets.length > 0 && (
+        <div className="space-y-2 border-t border-[rgba(148,163,184,0.12)] pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#e2e8f0]">
+              <Table2 className="h-3.5 w-3.5 text-[#38bdf8]" />
+              <span>Multi-Dataset External Benchmark Matrix (6 Frozen Models, t={matrix.threshold.toFixed(2)})</span>
+            </div>
+            {matrix.generated_at && (
+              <span className="font-mono text-[10px] text-[#647084]">
+                {formatIsoInTimeZone(matrix.generated_at, timeZone).replace('T', ' ')} ({getTimeZoneDisplayName(timeZone)})
+              </span>
+            )}
+          </div>
+          <p className="text-[10.5px] text-[#8b95a7]">
+            Shows <strong className="text-[#cbd5e1]">F1</strong> (with FPR underneath) for two-class datasets and <strong className="text-[#cbd5e1]">Recall</strong> for attack-only payload suites. All 5 newly added datasets have <strong className="text-[#6ee7b7]">0.00%</strong> normalized overlap with training data.
+          </p>
+          <div className="scroll-thin overflow-x-auto rounded border border-[rgba(148,163,184,0.12)] bg-[#0c1017]">
+            <table className="w-full min-w-[760px] text-left text-[11px]">
+              <thead>
+                <tr className="border-b border-[rgba(148,163,184,0.14)] text-[10px] uppercase tracking-[0.04em] text-[#647084]">
+                  <th className="px-2.5 py-2">External Dataset</th>
+                  <th className="px-2 py-2 text-right">Rows</th>
+                  {matrix.models.map((m) => (
+                    <th key={m.id} className="px-2 py-2 text-right">
+                      {SHORT_MODEL_NAMES[m.id] ?? m.name}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {matrix.datasets.map((ds) => {
+                  const isAgg = ds.kind === 'aggregate_external'
+                  return (
+                    <tr
+                      key={ds.id}
+                      className={`border-t border-[rgba(148,163,184,0.08)] ${isAgg ? 'bg-[#3b82f6]/[0.07]' : ''}`}
+                    >
+                      <td className="px-2.5 py-2">
+                        <div className={`font-medium ${isAgg ? 'text-[#e0f2fe]' : 'text-[#e2e8f0]'}`}>
+                          {ds.name}
+                        </div>
+                        <div className="font-mono text-[9.5px] text-[#647084]">
+                          {ds.single_class ? 'Recall only · ' : ''}
+                          {ds.positives.toLocaleString()} SQLi / {ds.negatives.toLocaleString()} benign
+                        </div>
+                      </td>
+                      <td className="px-2 py-2 text-right font-mono tabular-nums text-[#94a3b8]">
+                        {ds.rows.toLocaleString()}
+                      </td>
+                      {matrix.models.map((m) => {
+                        const cell = ds.models[m.id]
+                        if (!cell) return <td key={m.id} className="px-2 py-2 text-right text-[#647084]">—</td>
+                        const mainVal = ds.single_class ? cell.recall : cell.f1
+                        const tone =
+                          mainVal == null
+                            ? 'text-[#647084]'
+                            : mainVal >= 95
+                              ? 'text-[#6ee7b7]'
+                              : mainVal >= 85
+                                ? 'text-[#cbd5e1]'
+                                : 'text-[#fda4af]'
+                        return (
+                          <td key={m.id} className="px-2 py-2 text-right font-mono tabular-nums">
+                            <div className={`font-semibold ${tone}`}>
+                              {mainVal != null ? `${mainVal.toFixed(1)}%` : '—'}
+                            </div>
+                            <div className="text-[9.5px] text-[#647084]">
+                              {ds.single_class
+                                ? `FN ${cell.fn}`
+                                : `FPR ${cell.fpr != null ? `${cell.fpr.toFixed(1)}%` : '—'}`}
+                            </div>
+                          </td>
+                        )
+                      })}
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="text-[10.5px] text-[#647084]">
+            Key diagnostic: on <span className="text-[#94a3b8]">Web Attacks + CSIC 2010</span> multi-parameter form strings (<code>k=v&amp;k=v</code>), linear TF-IDF models account for 98%+ of their total false positives (LR: 1,474 / 1,500 FPs) while CNB/RF/HGB stay below 0.3% FPR.
+          </div>
         </div>
       )}
     </div>
