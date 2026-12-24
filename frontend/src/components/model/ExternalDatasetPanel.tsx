@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertCircle, Download, Globe, Loader2, Play, Table2, Upload } from 'lucide-react'
+import { AlertCircle, Download, Loader2, Play, Upload } from 'lucide-react'
 import {
   evaluateExternalDatasetStream,
   getExternalBenchmarkResults,
@@ -134,15 +134,15 @@ export default function ExternalDatasetPanel({
   }
 
   return (
-    <div className="space-y-4 rounded-md border border-[rgba(148,163,184,0.16)] bg-[#0e121a] p-4">
+    <div className="space-y-5">
+      <div className="panel space-y-4 p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#f1f5f9]">
-            <Globe className="h-3.5 w-3.5 text-[#38bdf8]" />
-            <span>External Dataset Testing (No Retraining)</span>
-          </div>
-          <p className="mt-0.5 text-[11px] text-[#8b95a7]">
-            Evaluate any bundled independent dataset or uploaded labeled CSV against frozen trained models without retraining or modifying stored events.
+          <h3 className="text-[14px] font-semibold tracking-[-0.01em] text-[#f1f5f9]">
+            External Dataset Testing
+          </h3>
+          <p className="mt-0.5 text-[12px] text-[#8b95a7]">
+            Evaluate bundled independent benchmarks or upload a labeled CSV against frozen trained models without retraining or modifying stored events.
           </p>
         </div>
         {result && (
@@ -174,7 +174,7 @@ export default function ExternalDatasetPanel({
             aria-label="Bundled external dataset"
             value={selectedBenchmarkId}
             onChange={(e) => setSelectedBenchmarkId(e.target.value)}
-            className="h-8 max-w-[300px] rounded-md border border-[rgba(148,163,184,0.2)] bg-[#0c1017] px-2.5 text-[12px] text-[#f1f5f9] outline-none"
+            className="h-8 max-w-[360px] rounded-md border border-[rgba(148,163,184,0.2)] bg-[#0c1017] px-2.5 text-[12px] text-[#f1f5f9] outline-none"
           >
             {benchmarks.map((b) => (
               <option key={b.id} value={b.id}>
@@ -239,14 +239,24 @@ export default function ExternalDatasetPanel({
       )}
 
       {selectedBenchmark && (
-        <div className="rounded border border-[rgba(148,163,184,0.12)] bg-[#0c1017] px-3 py-2 text-[11px] text-[#8b95a7]">
-          <strong className="text-[#cbd5e1]">{selectedBenchmark.name}</strong> ({selectedBenchmark.license},{' '}
-          <code className="font-mono text-[#7dd3fc]">{selectedBenchmark.doi}</code>) —{' '}
-          {selectedBenchmark.positives.toLocaleString()} SQLi / {selectedBenchmark.negatives.toLocaleString()} benign, train overlap:{' '}
-          <strong className="font-mono text-[#6ee7b7]">
-            {selectedBenchmark.overlap_with_train} ({selectedBenchmark.overlap_pct}%)
-          </strong>
-          . {selectedBenchmark.description}
+        <div className="border-t border-[rgba(148,163,184,0.1)] pt-3 text-[12px] leading-relaxed text-[#8b95a7]">
+          <strong className="text-[#cbd5e1]">{selectedBenchmark.name}</strong>
+          <span aria-hidden="true" className="mx-1.5 text-[#334155]">·</span>
+          <span>{selectedBenchmark.license}</span>
+          <span aria-hidden="true" className="mx-1.5 text-[#334155]">·</span>
+          <code className="font-mono text-[#7dd3fc]">{selectedBenchmark.doi}</code>
+          <span aria-hidden="true" className="mx-1.5 text-[#334155]">·</span>
+          <span className="font-mono tabular-nums text-[#cbd5e1]">
+            {selectedBenchmark.positives.toLocaleString()} SQLi / {selectedBenchmark.negatives.toLocaleString()} benign
+          </span>
+          <span aria-hidden="true" className="mx-1.5 text-[#334155]">·</span>
+          <span>
+            Train overlap:{' '}
+            <strong className="font-mono tabular-nums text-[#6ee7b7]">
+              {selectedBenchmark.overlap_with_train} ({selectedBenchmark.overlap_pct}%)
+            </strong>
+          </span>
+          <div className="mt-0.5 text-[11.5px] text-[#647084]">{selectedBenchmark.description}</div>
         </div>
       )}
 
@@ -289,10 +299,12 @@ export default function ExternalDatasetPanel({
           </div>
 
           {result.by_category.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {result.by_category.map((c) => (
-                <span key={c.category} className="rounded border border-[rgba(148,163,184,0.16)] bg-[#0c1017] px-2 py-0.5 font-mono text-[10.5px] text-[#cbd5e1]">
-                  {c.category}: {c.correct}/{c.total} ({c.accuracy.toFixed(1)}%)
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#8b95a7]">
+              {result.by_category.map((c, idx) => (
+                <span key={c.category} className="inline-flex items-center gap-1.5 font-mono tabular-nums">
+                  {idx > 0 && <span aria-hidden="true" className="mr-1.5 text-[#334155]">·</span>}
+                  <span className="font-sans text-[#94a3b8]">{c.category}</span>
+                  <span className="text-[#e2e8f0]">{c.correct}/{c.total} ({c.accuracy.toFixed(1)}%)</span>
                 </span>
               ))}
             </div>
@@ -331,30 +343,32 @@ export default function ExternalDatasetPanel({
         </div>
       )}
 
+      </div>
+
       {matrix && matrix.datasets.length > 0 && (
-        <div className="space-y-2 border-t border-[rgba(148,163,184,0.12)] pt-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#e2e8f0]">
-              <Table2 className="h-3.5 w-3.5 text-[#38bdf8]" />
-              <span>Multi-Dataset External Benchmark Matrix (5 Frozen Models, t={matrix.threshold.toFixed(2)})</span>
-            </div>
-            {matrix.generated_at && (
-              <span className="font-mono text-[10px] text-[#647084]">
-                {formatIsoInTimeZone(matrix.generated_at, timeZone).replace('T', ' ')} ({getTimeZoneDisplayName(timeZone)})
+        <div className="panel overflow-hidden">
+          <div className="border-b border-[rgba(148,163,184,0.1)] px-5 py-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="text-[14px] font-semibold tracking-[-0.01em] text-[#f1f5f9]">
+                Multi-Dataset Benchmark Matrix
+              </h3>
+              <span className="font-mono text-[11px] text-[#647084]">
+                5 frozen models · t={matrix.threshold.toFixed(2)}
+                {matrix.generated_at ? ` · ${formatIsoInTimeZone(matrix.generated_at, timeZone).replace('T', ' ')} (${getTimeZoneDisplayName(timeZone)})` : ''}
               </span>
-            )}
+            </div>
+            <p className="mt-0.5 text-[12px] text-[#8b95a7]">
+              Shows <strong className="text-[#cbd5e1]">F1</strong> (FPR underneath) for two-class datasets and <strong className="text-[#cbd5e1]">Recall</strong> for attack-only suites. All 5 added datasets have <strong className="text-[#6ee7b7]">0.00%</strong> normalized overlap with training data.
+            </p>
           </div>
-          <p className="text-[10.5px] text-[#8b95a7]">
-            Shows <strong className="text-[#cbd5e1]">F1</strong> (with FPR underneath) for two-class datasets and <strong className="text-[#cbd5e1]">Recall</strong> for attack-only payload suites. All 5 newly added datasets have <strong className="text-[#6ee7b7]">0.00%</strong> normalized overlap with training data.
-          </p>
-          <div className="scroll-thin overflow-x-auto rounded border border-[rgba(148,163,184,0.12)] bg-[#0c1017]">
-            <table className="w-full min-w-[760px] text-left text-[11px]">
+          <div className="scroll-thin overflow-x-auto">
+            <table className="w-full min-w-[760px] text-left text-[12px]">
               <thead>
-                <tr className="border-b border-[rgba(148,163,184,0.14)] text-[10px] uppercase tracking-[0.04em] text-[#647084]">
-                  <th className="px-2.5 py-2">External Dataset</th>
-                  <th className="px-2 py-2 text-right">Rows</th>
+                <tr className="border-b border-[rgba(148,163,184,0.1)] text-[11px] font-medium text-[#8b95a7]">
+                  <th className="px-5 py-3">External Dataset</th>
+                  <th className="px-3 py-3 text-right">Rows</th>
                   {matrix.models.map((m) => (
-                    <th key={m.id} className="px-2 py-2 text-right">
+                    <th key={m.id} className="px-3 py-3 text-right">
                       {SHORT_MODEL_NAMES[m.id] ?? m.name}
                     </th>
                   ))}
@@ -366,23 +380,23 @@ export default function ExternalDatasetPanel({
                   return (
                     <tr
                       key={ds.id}
-                      className={`border-t border-[rgba(148,163,184,0.08)] ${isAgg ? 'bg-[#3b82f6]/[0.07]' : ''}`}
+                      className={`border-t border-[rgba(148,163,184,0.07)] transition-colors hover:bg-white/[0.02] ${isAgg ? 'bg-[#3b82f6]/[0.05]' : ''}`}
                     >
-                      <td className="px-2.5 py-2">
+                      <td className="px-5 py-3">
                         <div className={`font-medium ${isAgg ? 'text-[#e0f2fe]' : 'text-[#e2e8f0]'}`}>
                           {ds.name}
                         </div>
-                        <div className="font-mono text-[9.5px] text-[#647084]">
+                        <div className="font-mono text-[10.5px] text-[#647084]">
                           {ds.single_class ? 'Recall only · ' : ''}
                           {ds.positives.toLocaleString()} SQLi / {ds.negatives.toLocaleString()} benign
                         </div>
                       </td>
-                      <td className="px-2 py-2 text-right font-mono tabular-nums text-[#94a3b8]">
+                      <td className="px-3 py-3 text-right font-mono tabular-nums text-[#94a3b8]">
                         {ds.rows.toLocaleString()}
                       </td>
                       {matrix.models.map((m) => {
                         const cell = ds.models[m.id]
-                        if (!cell) return <td key={m.id} className="px-2 py-2 text-right text-[#647084]">—</td>
+                        if (!cell) return <td key={m.id} className="px-3 py-3 text-right text-[#647084]">—</td>
                         const mainVal = ds.single_class ? cell.recall : cell.f1
                         const tone =
                           mainVal == null
@@ -393,11 +407,11 @@ export default function ExternalDatasetPanel({
                                 ? 'text-[#cbd5e1]'
                                 : 'text-[#fda4af]'
                         return (
-                          <td key={m.id} className="px-2 py-2 text-right font-mono tabular-nums">
+                          <td key={m.id} className="px-3 py-3 text-right font-mono tabular-nums">
                             <div className={`font-semibold ${tone}`}>
                               {mainVal != null ? `${mainVal.toFixed(1)}%` : '—'}
                             </div>
-                            <div className="text-[9.5px] text-[#647084]">
+                            <div className="text-[10px] text-[#647084]">
                               {ds.single_class
                                 ? `FN ${cell.fn}`
                                 : `FPR ${cell.fpr != null ? `${cell.fpr.toFixed(1)}%` : '—'}`}
@@ -411,7 +425,7 @@ export default function ExternalDatasetPanel({
               </tbody>
             </table>
           </div>
-          <div className="text-[10.5px] text-[#647084]">
+          <div className="border-t border-[rgba(148,163,184,0.08)] px-5 py-3 text-[11.5px] text-[#647084]">
             Key diagnostic: on <span className="text-[#94a3b8]">Web Attacks + CSIC 2010</span> multi-parameter form strings (<code>k=v&amp;k=v</code>), Logistic Regression accounts for most of its false positives, while XGBoost, Complement NB, and Random Forest stay well below 1% FPR.
           </div>
         </div>

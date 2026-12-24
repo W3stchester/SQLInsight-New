@@ -63,7 +63,7 @@
   - `127.0.0.1` (همان `localhost`): فقط **خودت روی همان کامپیوتر** می‌توانی داشبورد را باز کنی (امن‌تر است و پیش‌فرض این پروژه است).
   - `0.0.0.0`: یعنی «از همه کارت‌های شبکه ورودی قبول کن» — برای وقتی که بخواهی روی شبکه یا داخل سرور/کانتینر به برنامه وصل شوی. می‌توانی آن را با `HOST=0.0.0.0` در فایل `.env` یا فلگ `--host 0.0.0.0` تغییر بدهی.
 - **فایل `.env` و متغیرهای محیطی (Environment Variables):**
-  - یک فایل تنظیمات بیرون از کد اصلی (مثل رمزها یا پورت) تا مجبور نباشی رمزها را داخل کد بنویسی. فایل `.env.example` فقط نمونه خالی آن است که نشان می‌دهد چه متغیرهایی پشتیبانی می‌شوند (`HOST`, `PORT`, `SQL_SNIFFER_SECRET_KEY`, `ADMIN_TOKEN`).
+  - یک فایل تنظیمات بیرون از کد اصلی (مثل رمزها یا پورت) تا مجبور نباشی رمزها را داخل کد بنویسی. فایل `.env.example` فقط نمونه خالی آن است که نشان می‌دهد چه متغیرهایی پشتیبانی می‌شوند (`HOST`, `PORT`, `SQL_SNIFFER_SECRET_KEY`).
 
 ---
 
@@ -90,10 +90,6 @@
   - Regex مثل یک لیست از «کلمات/الگوهای ثابت ممنوعه» است. سریع است، ولی اگر هکر شکل حمله را کمی عوض کند، راحت دور می‌خورد. در این پروژه Regex فقط به‌عنوان **مبنای مقایسه** (دقت پایین‌تر) و برای **برچسب‌گذاری نام حمله بعد از تشخیص هوش مصنوعی** به کار رفته است.
 - **رمزنگاری Fernet و `SQL_SNIFFER_SECRET_KEY`:**
   - اگر رمز ایمیل SMTP را ساده در دیتابیس بگذاریم، هرکس فایل دیتابیس را باز کند آن را می‌خواند. **Fernet** یک قفل رمزنگاری است: موقع ذخیره رمز را قفل می‌کند (با پیشوند `enc::`) و موقع ارسال ایمیل با کلیدی که از `SQL_SNIFFER_SECRET_KEY` (یا فایل خودکار `runtime/.secret.key`) ساخته شده بازش می‌کند.
-- **`ADMIN_TOKEN` و جلوگیری از Timing Attack:**
-  - اگر سرور روی شبکه (`0.0.0.0`) باز باشد، بدون رمز همه می‌توانند تنظیمات ایمیل را عوض کنند یا دیتابیس را پاک کنند. اگر `ADMIN_TOKEN` در `.env` پر شود، درخواست‌های حساس، اسکن، خروجی و پاک‌سازی فقط با داشتن آن رمز (`Authorization: Bearer <token>`) مجاز می‌شوند.
-  - برای مقایسه این رمز از `hmac.compare_digest` استفاده شده که طول بررسی‌اش همیشه یکسان است تا هکر نتواند از روی چند میلی‌ثانیه تفاوت زمان، رمز را حدس بزند (**Timing Attack**).
-  - در مرورگر هم این توکن فقط در **حافظه موقت JS** می‌ماند و در حافظه دائمی مرورگر (`localStorage`) ذخیره نمی‌شود تا با رفرش یا اسکریپت مخرب لو نرود.
 - **تفاوت `Reset` و `Clear All`:**
   - `Reset` کنار جدول رویدادها: فقط ردیف‌های جدول رویدادها را پاک می‌کند.
   - `Clear All` در بالای همه صفحات: همه‌چیز (رویدادها، تاریخچه ایمیل، رمز و تنظیمات SMTP، قوانین اعلان، تایمرهای Cooldown/Digest و تنظیمات پیش‌فرض مدل) را پاک و Log Monitor را متوقف می‌کند. هر دو قبل از اجرا پنجره تأییدیه نشان می‌دهند.
@@ -219,8 +215,8 @@
 
 مثال واقعی: وقتی کاربر داخل تب `Query Scan` می‌نویسد `admin' OR '1'='1'--` و روی **Scan** می‌زند:
 1. کامپوننت `Scanner.tsx` تابع `postScan()` در `frontend/src/lib/api.ts` را صدا می‌زند.
-2. `api.ts` یک درخواست `POST /api/scan` با بدنه JSON (و در صورت تنظیم‌بودن `ADMIN_TOKEN` با هدر `Authorization: Bearer ...`) می‌فرستد.
-3. FastAPI در `backend/main.py` و روترهای `backend/routers/*` ابتدا با `require_admin` توکن را (اگر فعال باشد) و با `Pydantic` ساختار ورودی را چک می‌کند.
+2. `api.ts` یک درخواست `POST /api/scan` با بدنه JSON می‌فرستد.
+3. FastAPI در `backend/main.py` و روترهای `backend/routers/*` با `Pydantic` ساختار ورودی را چک می‌کند.
 4. مدل و آستانه فعال از جدول `system_settings` در SQLite خوانده می‌شود.
 5. `ml/detect.py` متن را نرمال می‌کند (`ml/normalize.py`)، با `vectorizer.joblib` عددیش می‌کند، با مدل `.joblib` پیش‌بینی می‌کند، کلمات یا ویژگی‌های مؤثر (XAI) را حساب می‌کند و با `tag_attack_type` نوع حمله را برچسب می‌زند.
 6. نتیجه در جدول `events` در SQLite ذخیره می‌شود (بدون نوشتن خط ساختگی در `logs/access.log`).
@@ -231,7 +227,7 @@
 
 ## ۸. ساختار پوشه‌ها و فایل‌های پروژه
 
-- `backend/` — کل سرور پایتون: `server.py` (اجرا و تنظیمات)، `main.py` (ورودی سبک FastAPI)، `csv_utils.py` (پارسر مشترک CSV و `TP/TN/FP/FN`)، `routers/` (`system`, `detection`, `events`, `model_eval`, `alerts`)، `auth.py` (قفل اختیاری)، `schemas.py` (اعتبارسنجی)، `models.py` (جداول)، `database.py` (SQLite و خروجی)، `crypto.py` (رمزنگاری)، `alerts.py` (ایمیل)، `log_monitor.py` (پایش زنده و نامحدود لاگ).
+- `backend/` — کل سرور پایتون: `server.py` (اجرا و تنظیمات)، `main.py` (ورودی سبک FastAPI)، `csv_utils.py` (پارسر مشترک CSV و `TP/TN/FP/FN`)، `routers/` (`system`, `detection`, `events`, `model_eval`, `alerts`)، `schemas.py` (اعتبارسنجی)، `models.py` (جداول)، `database.py` (SQLite و خروجی)، `crypto.py` (رمزنگاری)، `alerts.py` (ایمیل)، `log_monitor.py` (پایش زنده و نامحدود لاگ).
 - `ml/` — یادگیری ماشین: `normalize.py` (نرمال‌سازی + پرچم `unclosed_comment` و `high_noise`)، `preprocess.py` (پاک‌سازی دیتاست و ۲۴ ویژگی ساختاری)، `hard_negatives.py` (`1,200` نمونه سالم HTTP فقط برای آموزش)، `baseline_regex.py` (قواعد Regex)، `obfuscation_set.py` (نمونه‌های مبهم و OOD)، `metrics.py` (محاسبه نمره‌ها)، `train_model.py` (ساخت فایل‌های `.joblib` و `metrics.json`)، `render_figures.py` (بازتولید ۶ نمودار PNG)، `detect.py` (پیش‌بینی و XAI)، و پوشه `artifacts/` (فایل‌های آماده).
 - `frontend/` — ظاهر داشبورد با React و TypeScript (۴ تب اصلی با ماژول‌های `components/alerts/` و `components/model/`، ابزار مشترک `lib/csv.ts` و `EvaluationProgress.tsx`).
 - `data/` — دیتاست اصلی `Modified_SQL_Dataset.csv` و دیتاست مستقل `external_webinject2026_sqli.csv` (`999` ردیف).
@@ -306,10 +302,7 @@ python3 scripts/traffic_simulator.py --mode log --count 500 --interval 0
 # ۴. ارسال مستقیم درخواست‌های اسکن به API (منبع: scanner)
 python3 scripts/traffic_simulator.py --mode api --count 15 --interval 0.7
 
-# ۵. اگر ADMIN_TOKEN را در .env فعال کرده‌ای:
-python3 scripts/traffic_simulator.py --mode api --token YOUR_TOKEN --count 10
-
-# ۶. هر دو کار هم‌زمان (هم لاگ‌فایل و هم API)
+# ۵. هر دو کار هم‌زمان (هم لاگ‌فایل و هم API)
 python3 scripts/traffic_simulator.py --mode both --count 15 --attack-ratio 0.5
 ```
 
@@ -325,12 +318,6 @@ python3 scripts/traffic_simulator.py --mode both --count 15 --attack-ratio 0.5
 curl -X POST http://127.0.0.1:3000/api/scan \
   -H "Content-Type: application/json" \
   -d '{"query": "admin'\'' OR '\''1'\''='\''1'\''--"}'
-```
-
-اگر `ADMIN_TOKEN` فعال است، فقط این هدر را اضافه کن:
-
-```bash
-  -H "Authorization: Bearer YOUR_TOKEN"
 ```
 
 ---
@@ -381,7 +368,7 @@ curl -X POST http://127.0.0.1:3000/api/scan \
 
 اطلاعات پروژه من (دقیقاً طبق همین آموزش بده):
 - کار اصلی برنامه: تشخیص حملات SQL Injection روی متن کوئری، فایل CSV (تا ۲۰۰ هزار ردیف / ۱۰۰MB) و لاگ‌های Apache/Nginx (به‌صورت زنده/inline بدون محدودیت تعداد خط، با بررسی هر 0.5 ثانیه و حذف تکراری‌ها).
-- بک‌اند ۱۰۰٪ پایتون (پوشه backend/): اجرا با Uvicorn از طریق server.py (پیش‌فرض 127.0.0.1:3000، خواندن .env، فلگ‌های --host و --port)، فریم‌ورک FastAPI با روترهای ماژولار (۲۷ مسیر API + صفحه /docs)، اعتبارسنجی با Pydantic (schemas.py)، ذخیره اطلاعات در یک فایل دیتابیس SQLite با حالت WAL و SQLAlchemy ORM (۴ جدول: events, system_settings, alert_settings, alert_logs)، صفحه‌بندی page/page_size و خروجی جریانی (streaming)، پردازش پس‌زمینه (threading) برای پایش زنده لاگ و ارسال ایمیل SMTP (با Cooldown ضداسپم و تایمر Digest)، رمزنگاری رمز SMTP با Fernet (SQL_SNIFFER_SECRET_KEY) و قفل اختیاری ADMIN_TOKEN با مقایسه زمان‌ثابت.
+- بک‌اند ۱۰۰٪ پایتون (پوشه backend/): اجرا با Uvicorn از طریق server.py (پیش‌فرض 127.0.0.1:3000، خواندن .env، فلگ‌های --host و --port)، فریم‌ورک FastAPI با روترهای ماژولار (۲۶ مسیر API + صفحه /docs)، اعتبارسنجی با Pydantic (schemas.py)، ذخیره اطلاعات در یک فایل دیتابیس SQLite با حالت WAL و SQLAlchemy ORM (۴ جدول: events, system_settings, alert_settings, alert_logs)، صفحه‌بندی page/page_size و خروجی جریانی (streaming)، پردازش پس‌زمینه (threading) برای پایش زنده لاگ و ارسال ایمیل SMTP (با Cooldown ضداسپم و تایمر Digest) و رمزنگاری رمز SMTP با Fernet (SQL_SNIFFER_SECRET_KEY).
 - یادگیری ماشین با پایتون (پوشه ml/): دیتاست Modified_SQL_Dataset.csv (30,918 → 30,809 بعد از حذف تکراری و تعارض)، تقسیم ۸۰/۲۰ بدون نشت داده + 1,200 نمونه سالم سخت HTTP فقط در آموزش (ml/hard_negatives.py)، نرمال‌سازی ضد مبهم‌سازی (URL decoding، حذف انتخابی کامنت‌های درون‌خطی، پرچم unclosed_comment و high_noise، hex/CHAR)، تبدیل متن به عدد با TF-IDF (FeatureUnion: کلمه‌ای 1-2 و کاراکتری 3-5 با 97,399 ویژگی + 24 ویژگی ساختاری)، آموزش آفلاین با train_model.py و تولید فایل‌های .joblib و metrics.json، مقایسه ۶ روش (Logistic Regression پیش‌فرض، Linear SVM، Complement NB، Random Forest، HistGradientBoosting GBDT، Regex Baseline)، استفاده در detect.py، توضیح‌پذیری XAI، برچسب‌گذاری نوع حمله با Regex پس از تشخیص، مطالعه Ablation (۱۴۰ نمونه)، بنچمارک OOD (۶۰ نمونه)، آزمون مستقل WebInject2026 (۹۹۹ ردیف) و سوگیری وردپرس در دیتاست.
 - فرانت‌اند (پوشه frontend/): React 19 + TypeScript + Vite + Tailwind CSS + Recharts در ۴ تب (Dashboard, Query Scan, Model Lab, Alert) با نمایش زمان واقعی تهران/UTC و خروجی‌گیری جریانی. دستور npm run dev فقط یک میانبر است که اول ظاهر سایت را با Vite می‌سازد و بعد سرور پایتون را روشن می‌کند.
 
@@ -390,7 +377,7 @@ curl -X POST http://127.0.0.1:3000/api/scan \
 2. آموزش را در ۷ مرحله خیلی سبک و کوتاه پیش ببر:
    - مرحله ۱: دنیای وب از صفر (فرانت‌اند/بک‌اند، سرور، پورت، 127.0.0.1 vs 0.0.0.0، HTTP، JSON، API و چطور در FastAPI پیاده‌سازی می‌شود، .env)
    - مرحله ۲: دیتابیس و ذخیره اطلاعات (دیتابیس چیست، SQL، SQLite، جدول‌ها و ایندکس، WAL، ORM، صفحه‌بندی و streaming export)
-   - مرحله ۳: امنیت و SQL Injection (حمله SQLi، انواعش، مبهم‌سازی، چرا Regex کافی نیست، رمزنگاری Fernet، ADMIN_TOKEN و Timing Attack، Reset در برابر Clear All)
+   - مرحله ۳: امنیت و SQL Injection (حمله SQLi، انواعش، مبهم‌سازی، چرا Regex کافی نیست، رمزنگاری Fernet، Reset در برابر Clear All)
    - مرحله ۴: یادگیری ماشین از صفر تا .joblib (تفاوت برنامه‌نویسی معمولی با ML، دیتاست، آموزش در برابر استفاده، فایل .joblib دقیقاً چیست و چطور تولید می‌شود، نرمال‌سازی، تبدیل متن به عدد TF-IDF)
    - مرحله ۵: مقایسه مدل‌ها و خواندن نمره‌ها (۶ مدل پروژه به زبان ساده، Train/Test و Data Leakage، معنی TP/FP/FN/Precision/Recall/F1/FPR، Threshold، XAI، Ablation، OOD، تست مستقل و مشکل وردپرس)
    - مرحله ۶: فرانت‌اند و کارهای پس‌زمینه (چرا npm run dev و چرا ۵۴٪ TypeScript، React/Component/State/Hooks، TypeScript، Vite، Polling، Threading برای پایش نامحدود لاگ و ارسال ایمیل با Cooldown و Digest، تست‌های خودکار)

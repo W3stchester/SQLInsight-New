@@ -538,36 +538,86 @@ class TestFastApiEndpoints(unittest.TestCase):
             db.commit()
             db.close()
 
-    def test_optional_admin_token_auth(self) -> None:
-        import os
-        from unittest.mock import patch
+    def test_auth_routes_removed(self) -> None:
+        h = self.client.get("/api/health").json()
+        self.assertNotIn("auth_required", h)
+        paths = self.client.get("/openapi.json").json().get("paths", {})
+        self.assertFalse(any(p.startswith("/api/auth") for p in paths))
+        self.assertEqual(self.client.get("/api/auth/status").status_code, 404)
+        self.assertIn(self.client.post("/api/auth/verify").status_code, (404, 405))
 
-        with patch.dict(os.environ, {"ADMIN_TOKEN": "super-secret-unit-token"}):
-            h = self.client.get("/api/health").json()
-            self.assertTrue(h["auth_required"])
+    def test_log_parser_multi_candidate_detection(self) -> None:
+        from backend.database import SessionLocal
+        from backend.log_monitor import parse_access_log_entry
+        from backend.models import Event
 
-            for method, path in (
-                ("POST", "/api/scan"),
-                ("POST", "/api/scan/batch"),
-                ("POST", "/api/monitor/analyze"),
-                ("GET", "/api/alerts/settings"),
-                ("GET", "/api/alerts/history"),
-                ("GET", "/api/events/export?format=csv"),
-                ("PATCH", "/api/events/1/review"),
-                ("POST", "/api/model/evaluate-external"),
-                ("POST", "/api/reset"),
-                ("POST", "/api/system/clear-all"),
-                ("POST", "/api/auth/verify"),
-            ):
-                resp_none = self.client.request(method, path)
-                self.assertEqual(resp_none.status_code, 401, f"{method} {path} should require token")
-                resp_bad = self.client.request(method, path, headers={"Authorization": "Bearer wrong"})
-                self.assertEqual(resp_bad.status_code, 401, f"{method} {path} should reject wrong token")
+        # 1. Plain static path and plain POST without body/headers yield no candidates
+        self.assertIsNone(parse_access_log_entry('10.0.0.1 - - [18/Dec/2026:12:00:00 +0000] "GET /static/app.js HTTP/1.1" 200 512 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"'))
+        self.assertIsNone(parse_access_log_entry('10.0.0.1 - - [18/Dec/2026:12:00:00 +0000] "POST /api/login HTTP/1.1" 200 120 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"'))
 
-            ok_headers = {"Authorization": "Bearer super-secret-unit-token"}
-            self.assertEqual(self.client.post("/api/auth/verify", headers=ok_headers).status_code, 200)
-            self.assertEqual(self.client.get("/api/alerts/settings", headers=ok_headers).status_code, 200)
-            self.assertEqual(self.client.get("/api/alerts/history", headers=ok_headers).status_code, 200)
+        # 2. Multi-param query string keeps all params
+        multi_line = '10.0.0.2 - - [18/Dec/2026:12:01:01 +0000] "GET /products?category=books&id=1%27%20OR%20%271%27%3D%271-- HTTP/1.1" 200 512 "-" "Mozilla/5.0"'
+        meta, cands = parse_access_log_entry(multi_line) or ({}, [])
+        self.assertEqual(meta.get("path"), "/products")
+        self.assertIn("books", cands)
+        self.assertIn("1' OR '1'='1--", cands)
+
+        # 3. Malicious User-Agent, Referer, URL path, and extended JSON POST body
+        ua_line = '10.0.0.3 - - [18/Dec/2026:12:01:02 +0000] "GET /home?lang=fa HTTP/1.1" 200 512 "-" "Mozilla\' UNION SELECT password FROM users--"'
+        ref_line = '10.0.0.4 - - [18/Dec/2026:12:01:03 +0000] "GET /home?lang=en HTTP/1.1" 200 512 "https://evil.example/?x=1%27%20OR%201%3D1--" "curl/8.0"'
+        path_line = '10.0.0.5 - - [18/Dec/2026:12:01:04 +0000] "GET /users/1%27%20OR%201%3D1-- HTTP/1.1" 200 512 "-" "curl/8.0"'
+        body_line = '10.0.0.6 - - [18/Dec/2026:12:01:05 +0000] "POST /api/login HTTP/1.1" 200 120 "-" "Mozilla/5.0" {"username":"admin\' OR 1=1--","password":"123"}'
+        benign_line = '10.0.0.7 - - [18/Dec/2026:12:01:06 +0000] "GET /products?category=books&page=2 HTTP/1.1" 200 512 "https://example.com/search?ref=home" "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"'
+
+        batch_lines = [multi_line, ua_line, ref_line, path_line, body_line, benign_line]
+        db = SessionLocal()
+        try:
+            res = self.client.post("/api/monitor/analyze", json={"lines": "\n".join(batch_lines)})
+            self.assertEqual(res.status_code, 200)
+            body = res.json()
+            self.assertEqual(body["processed"], 6)
+            self.assertEqual(body["attacks"], 5)
+            by_line = {ev["log_line"]: ev for ev in body["results"]}
+            self.assertEqual(by_line[multi_line]["prediction"], 1)
+            self.assertEqual(by_line[multi_line]["query"], "1' OR '1'='1--")
+            self.assertEqual(by_line[ua_line]["prediction"], 1)
+            self.assertEqual(by_line[ref_line]["prediction"], 1)
+            self.assertEqual(by_line[path_line]["prediction"], 1)
+            self.assertEqual(by_line[body_line]["prediction"], 1)
+            self.assertEqual(by_line[benign_line]["prediction"], 0)
+            self.assertEqual(by_line[benign_line]["query"], "books")
+        finally:
+            db.query(Event).filter(Event.log_line.in_(batch_lines)).delete(synchronize_session=False)
+            db.commit()
+            db.close()
+
+    def test_realtime_sse_broker_and_route(self) -> None:
+        import asyncio
+        from backend.realtime import EventBroker
+
+        paths = self.client.get("/openapi.json").json().get("paths", {})
+        self.assertIn("/api/events/stream", paths)
+        self.assertIn("get", paths["/api/events/stream"])
+
+        async def _check() -> None:
+            loop = asyncio.get_running_loop()
+            b = EventBroker(max_queue_size=2)
+            sub = b.subscribe(loop)
+            self.assertEqual(b.subscriber_count(), 1)
+            b.publish("events", {"action": "created", "count": 1})
+            b.publish("events", {"action": "reviewed", "count": 1})
+            # Third message overflows queue of size 2; oldest message should drop cleanly
+            b.publish("events", {"action": "cleared", "count": 2})
+            await asyncio.sleep(0)
+            m1 = sub.queue.get_nowait()
+            m2 = sub.queue.get_nowait()
+            self.assertIn('"action":"reviewed"', m1)
+            self.assertIn('"action":"cleared"', m2)
+            self.assertIn("event: events\n", m2)
+            b.unsubscribe(sub)
+            self.assertEqual(b.subscriber_count(), 0)
+
+        asyncio.run(_check())
 
     def test_system_clear_all(self) -> None:
         from backend.database import SessionLocal, insert_event, record_alert_log, update_detection_settings
@@ -808,6 +858,122 @@ class TestFastApiEndpoints(unittest.TestCase):
             self.assertTrue(up_final["exported_at"].endswith("Z"))
         finally:
             db.query(Event).filter(Event.query.like(f"%{marker}%")).delete(synchronize_session=False)
+            db.commit()
+            db.close()
+
+    def test_event_immutability_and_export_columns(self) -> None:
+        import csv
+        import io
+        from backend.database import SessionLocal, insert_event
+        from backend.models import Event, SystemSettings
+
+        marker = "unit_immut_event_marker_77"
+        db = SessionLocal()
+        try:
+            # 1) Create an event explicitly with XGBoost @ 0.70
+            r1 = self.client.post(
+                "/api/scan",
+                json={
+                    "query": f"{marker}_xgb admin' OR '1'='1--",
+                    "model_id": "xgboost",
+                    "threshold": 0.70,
+                },
+            )
+            self.assertEqual(r1.status_code, 200)
+            ev1 = r1.json()
+            self.assertEqual(ev1["model_id"], "xgboost")
+            self.assertEqual(ev1["threshold"], 0.70)
+
+            # 2) Switch global settings to Random Forest @ 0.65 and ingest a batch + log line
+            upd_rf = self.client.put(
+                "/api/settings/detection",
+                json={"default_model_id": "random_forest", "default_threshold": 0.65},
+            )
+            self.assertEqual(upd_rf.status_code, 200)
+
+            r2 = self.client.post(
+                "/api/scan/batch",
+                json={"csv": f"query\n\"{marker}_batch blue shoes\""},
+            )
+            self.assertEqual(r2.status_code, 200)
+            ev2 = r2.json()["results"][0]
+            self.assertEqual(ev2["model_id"], "random_forest")
+            self.assertEqual(ev2["threshold"], 0.65)
+
+            log_line = (
+                f'10.0.0.5 - - [24/Dec/2026:10:00:00 +0000] '
+                f'"GET /search?q={marker}_log HTTP/1.1" 200 100 "-" "Mozilla/5.0"'
+            )
+            r3 = self.client.post("/api/monitor/analyze", json={"lines": log_line})
+            self.assertEqual(r3.status_code, 200)
+            ev3 = r3.json()["results"][0]
+            self.assertEqual(ev3["model_id"], "random_forest")
+            self.assertEqual(ev3["threshold"], 0.65)
+
+            # 3) Legacy event inserted with NULL model_id / threshold stays clean
+            legacy = insert_event(
+                db,
+                {
+                    "query": f"{marker}_legacy",
+                    "prediction": 0,
+                    "confidence": 0.12,
+                    "verdict": "Normal",
+                    "source": "scanner",
+                },
+            )
+            self.assertIsNone(legacy["model_id"])
+            self.assertIsNone(legacy["threshold"])
+
+            # 4) Change global default again -> NONE of the previous events may mutate
+            upd_cnb = self.client.put(
+                "/api/settings/detection",
+                json={"default_model_id": "complement_nb", "default_threshold": 0.25},
+            )
+            self.assertEqual(upd_cnb.status_code, 200)
+
+            ev_rows = self.client.get(f"/api/events?q={marker}&page_size=25").json()["events"]
+            by_id = {e["id"]: e for e in ev_rows}
+            self.assertEqual(by_id[ev1["id"]]["model_id"], "xgboost")
+            self.assertEqual(by_id[ev1["id"]]["threshold"], 0.70)
+            self.assertEqual(by_id[ev1["id"]]["verdict"], ev1["verdict"])
+            self.assertEqual(by_id[ev1["id"]]["confidence"], ev1["confidence"])
+            self.assertEqual(by_id[ev2["id"]]["model_id"], "random_forest")
+            self.assertEqual(by_id[ev2["id"]]["threshold"], 0.65)
+            self.assertEqual(by_id[ev3["id"]]["model_id"], "random_forest")
+            self.assertEqual(by_id[ev3["id"]]["threshold"], 0.65)
+            self.assertIsNone(by_id[legacy["id"]]["model_id"])
+            self.assertIsNone(by_id[legacy["id"]]["threshold"])
+
+            # 5) Streaming CSV export includes model_id and threshold columns with exact values
+            csv_res = self.client.get(f"/api/events/export?format=csv&q={marker}&tz=UTC")
+            self.assertEqual(csv_res.status_code, 200)
+            parsed = list(csv.DictReader(io.StringIO(csv_res.text)))
+            self.assertIn("model_id", parsed[0])
+            self.assertIn("threshold", parsed[0])
+            csv_by_id = {int(row["id"]): row for row in parsed}
+            self.assertEqual(csv_by_id[ev1["id"]]["model_id"], "xgboost")
+            self.assertEqual(csv_by_id[ev1["id"]]["threshold"], "0.70")
+            self.assertEqual(csv_by_id[ev2["id"]]["model_id"], "random_forest")
+            self.assertEqual(csv_by_id[ev2["id"]]["threshold"], "0.65")
+            self.assertEqual(csv_by_id[legacy["id"]]["model_id"], "")
+            self.assertEqual(csv_by_id[legacy["id"]]["threshold"], "")
+
+            # 6) Streaming JSON export includes model_id and threshold fields with exact values
+            json_res = self.client.get(f"/api/events/export?format=json&q={marker}&tz=UTC")
+            self.assertEqual(json_res.status_code, 200)
+            json_by_id = {e["id"]: e for e in json_res.json()["events"]}
+            self.assertEqual(json_by_id[ev1["id"]]["model_id"], "xgboost")
+            self.assertEqual(json_by_id[ev1["id"]]["threshold"], 0.70)
+            self.assertEqual(json_by_id[ev2["id"]]["model_id"], "random_forest")
+            self.assertEqual(json_by_id[ev2["id"]]["threshold"], 0.65)
+            self.assertIsNone(json_by_id[legacy["id"]]["model_id"])
+            self.assertIsNone(json_by_id[legacy["id"]]["threshold"])
+        finally:
+            db.query(Event).filter(Event.query.like(f"%{marker}%")).delete(synchronize_session=False)
+            row = db.query(SystemSettings).filter(SystemSettings.id == 1).first()
+            if row:
+                row.default_model_id = "logistic_regression"
+                row.default_threshold = 0.5
             db.commit()
             db.close()
 

@@ -17,35 +17,12 @@ import type {
   StatsResponse,
 } from '../types'
 
-// Admin token is held strictly in JS memory (never written to localStorage/sessionStorage).
-let adminToken = ''
-let unauthorizedHandler: (() => void) | null = null
-
-export function setAdminToken(token: string) {
-  adminToken = token.trim()
-}
-
-export function hasAdminToken(): boolean {
-  return adminToken.length > 0
-}
-
-export function setUnauthorizedHandler(fn: (() => void) | null) {
-  unauthorizedHandler = fn
-}
-
 function buildHeaders(extra: Record<string, string> = {}): Record<string, string> {
-  const headers: Record<string, string> = { ...extra }
-  if (adminToken) {
-    headers.Authorization = `Bearer ${adminToken}`
-  }
-  return headers
+  return { ...extra }
 }
 
 // FastAPI returns `{ detail: "..." }`; fallback handles generic `{ error: "..." }`.
 async function readError(res: Response, fallback: string): Promise<string> {
-  if (res.status === 401 && unauthorizedHandler) {
-    unauthorizedHandler()
-  }
   const data = (await res.json().catch(() => null)) as { detail?: unknown; error?: string } | null
   if (typeof data?.detail === 'string' && data.detail) return data.detail
   if (Array.isArray(data?.detail) && data.detail.length > 0) {
@@ -79,20 +56,6 @@ function buildFilterParams(filter: EventFilterParams = {}, includePaging = true)
 }
 
 export const getHealth = (signal?: AbortSignal) => getJson<HealthResponse>('/api/health', signal)
-
-export async function verifyAdminToken(token: string): Promise<boolean> {
-  const candidate = token.trim()
-  const res = await fetch('/api/auth/verify', {
-    method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      ...(candidate ? { Authorization: `Bearer ${candidate}` } : {}),
-    },
-  })
-  if (!res.ok) return false
-  setAdminToken(candidate)
-  return true
-}
 
 export function getStats(filter: EventFilterParams = {}, signal?: AbortSignal): Promise<StatsResponse> {
   const qs = buildFilterParams(filter, false).toString()

@@ -90,6 +90,7 @@ class Event(Base):
         Index("idx_events_verdict", "verdict"),
         Index("idx_events_attack_type", "attack_type"),
         Index("idx_events_ground_truth", "ground_truth"),
+        Index("idx_events_model_id", "model_id"),
     )
 
     id = Column(Integer, primary_key=True, autoincrement=True)
@@ -100,6 +101,8 @@ class Event(Base):
     prediction = Column(Integer, nullable=False)
     confidence = Column(Float, nullable=False)
     verdict = Column(String, nullable=False)
+    model_id = Column(String, nullable=True, default=None)
+    threshold = Column(Float, nullable=True, default=None)
     attack_type = Column(String, nullable=True)
     attack_type_method = Column(String, nullable=True)
     explanation_json = Column(Text, nullable=False, default="[]")
@@ -145,6 +148,8 @@ class Event(Base):
             "prediction": pred,
             "confidence": float(self.confidence),
             "verdict": "Suspicious" if self.verdict == "Suspicious" else "Normal",
+            "model_id": self.model_id,
+            "threshold": round(float(self.threshold), 2) if self.threshold is not None else None,
             "attack_type": self.attack_type,
             "attack_type_method": self.attack_type_method,
             "explanation": self._safe_json_list(self.explanation_json),

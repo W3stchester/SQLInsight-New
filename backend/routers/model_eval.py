@@ -12,7 +12,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from backend.auth import require_admin
 from backend.csv_utils import (
     BATCH_CHUNK_SIZE,
     ROOT_DIR,
@@ -345,7 +344,7 @@ def _stream_external_eval_ndjson(
                 pass
 
 
-@router.post("/evaluate-external", dependencies=[Depends(require_admin)])
+@router.post("/evaluate-external")
 async def evaluate_external_dataset(
     request: Request,
     bundled_id: str | None = Query(default=None),

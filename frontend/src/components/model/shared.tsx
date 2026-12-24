@@ -50,16 +50,19 @@ export function mergeCurves(models: ModelComparisonRow[], key: 'roc_curve' | 'pr
 }
 
 export function Panel({ title, icon, right, subtitle, children }: {
-  title: string; icon: React.ReactNode; right?: string; subtitle?: string; children: React.ReactNode
+  title: string; icon?: React.ReactNode; right?: string; subtitle?: string; children: React.ReactNode
 }) {
   return (
-    <div className="rounded-md border border-[rgba(148,163,184,0.13)] bg-[#0e121a] p-4">
-      <div className="mb-1 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#f1f5f9]">{icon}<span>{title}</span></div>
-        {right && <span className="font-mono text-[10.5px] text-[#647084]">{right}</span>}
+    <div className="panel p-5">
+      <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
+        <div className="flex items-center gap-2 text-[13.5px] font-semibold tracking-[-0.01em] text-[#f1f5f9]">
+          {icon}
+          <span>{title}</span>
+        </div>
+        {right && <span className="font-mono text-[11px] text-[#8b95a7]">{right}</span>}
       </div>
-      {subtitle && <p className="mb-2.5 text-[11px] text-[#647084]">{subtitle}</p>}
-      <div className="scroll-thin overflow-x-auto">{children}</div>
+      {subtitle && <p className="mb-3.5 text-[12px] leading-relaxed text-[#8b95a7]">{subtitle}</p>}
+      <div className={`scroll-thin overflow-x-auto ${subtitle ? '' : 'mt-3'}`}>{children}</div>
     </div>
   )
 }
@@ -74,9 +77,9 @@ export function LegendDot({ color, label }: { color: string; label: string }) {
 
 export function Metric({ label, value, accent = 'text-[#f1f5f9]' }: { label: string; value: string; accent?: string }) {
   return (
-    <div className="flex flex-col justify-center rounded-md border border-[rgba(148,163,184,0.13)] bg-[#0e121a] px-3 py-2.5">
+    <div className="flex flex-col justify-center rounded-md border border-[rgba(148,163,184,0.12)] bg-[#0c1017] px-3.5 py-3">
       <div className="text-[11px] font-medium text-[#8b95a7]">{label}</div>
-      <div className={`mt-0.5 font-mono text-[18px] font-bold leading-tight tabular-nums ${accent}`}>{value}</div>
+      <div className={`mt-1 font-mono text-[19px] font-semibold leading-tight tabular-nums ${accent}`}>{value}</div>
     </div>
   )
 }
@@ -85,23 +88,28 @@ export function Td({ children, strong, muted, tone }: {
   children: React.ReactNode; strong?: boolean; muted?: boolean; tone?: 'good' | 'bad'
 }) {
   const cls = tone === 'good' ? 'text-[#6ee7b7]' : tone === 'bad' ? 'text-[#fda4af]' : strong ? 'font-semibold text-[#f1f5f9]' : muted ? 'text-[#8b95a7]' : 'text-[#cbd5e1]'
-  return <td className={`px-2.5 py-2.5 text-right font-mono tabular-nums ${cls}`}>{children}</td>
+  return <td className={`px-3 py-3 text-right font-mono tabular-nums ${cls}`}>{children}</td>
 }
 
 export function ConfusionGrid({ cm }: { cm: ConfusionMatrix }) {
   const cells = [
-    { label: 'True Positive', value: cm.tp, sub: 'Attack → Attack', good: true },
-    { label: 'True Negative', value: cm.tn, sub: 'Normal → Normal', good: true },
-    { label: 'False Positive', value: cm.fp, sub: 'Normal → Attack', good: false },
-    { label: 'False Negative', value: cm.fn, sub: 'Attack → Normal', good: false },
+    { label: 'TP', full: 'True Positive', value: cm.tp, sub: 'Attack → Attack', good: true },
+    { label: 'TN', full: 'True Negative', value: cm.tn, sub: 'Normal → Normal', good: true },
+    { label: 'FP', full: 'False Positive', value: cm.fp, sub: 'Normal → Attack', good: false },
+    { label: 'FN', full: 'False Negative', value: cm.fn, sub: 'Attack → Normal', good: false },
   ]
   return (
-    <div className="grid flex-1 grid-cols-2 gap-2.5">
+    <div className="grid flex-1 grid-cols-2 gap-px overflow-hidden rounded-md border border-[rgba(148,163,184,0.12)] bg-[rgba(148,163,184,0.12)]">
       {cells.map((c) => (
-        <div key={c.label} className={`flex flex-col justify-center rounded-md border px-3 py-2.5 ${c.good ? 'border-[rgba(16,185,129,0.22)] bg-emerald-500/[0.06]' : 'border-[rgba(244,63,94,0.22)] bg-rose-500/[0.06]'}`}>
-          <div className={`font-mono text-lg font-bold leading-tight tabular-nums ${c.good ? 'text-[#6ee7b7]' : 'text-[#fda4af]'}`}>{compactNumber(c.value)}</div>
-          <div className="mt-0.5 text-[11px] font-semibold text-[#cbd5e1]">{c.label}</div>
-          <div className="text-[10px] text-[#647084]">{c.sub}</div>
+        <div key={c.label} className="flex flex-col justify-center bg-[#0c1017] px-3.5 py-3">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-[11px] font-medium text-[#8b95a7]">{c.full}</span>
+            <span className="font-mono text-[10px] text-[#647084]">{c.label}</span>
+          </div>
+          <div className={`mt-1 font-mono text-[20px] font-semibold leading-tight tabular-nums ${c.good ? 'text-[#6ee7b7]' : 'text-[#fda4af]'}`}>
+            {compactNumber(c.value)}
+          </div>
+          <div className="mt-0.5 text-[10.5px] text-[#647084]">{c.sub}</div>
         </div>
       ))}
     </div>

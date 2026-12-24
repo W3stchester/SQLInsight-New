@@ -1,14 +1,10 @@
 {
-  "generated_at": "2026-12-21T16:25:47Z",
+  "generated_at": "2026-12-24T11:44:50Z",
   "threshold": 0.5,
   "models": [
     {
       "id": "logistic_regression",
       "name": "Logistic Regression"
-    },
-    {
-      "id": "linear_svm",
-      "name": "Linear SVM"
     },
     {
       "id": "complement_nb",
@@ -19,8 +15,8 @@
       "name": "Random Forest"
     },
     {
-      "id": "hist_gradient_boosting",
-      "name": "HistGradientBoosting (GBDT)"
+      "id": "xgboost",
+      "name": "XGBoost"
     },
     {
       "id": "regex_baseline",
@@ -57,22 +53,6 @@
           "avg_latency_ms": 0.0009,
           "name": "Logistic Regression"
         },
-        "linear_svm": {
-          "tp": 316,
-          "tn": 641,
-          "fp": 19,
-          "fn": 23,
-          "accuracy": 95.8,
-          "precision": 94.33,
-          "recall": 93.22,
-          "f1": 93.77,
-          "fpr": 2.88,
-          "roc_auc": 98.56,
-          "pr_auc": 96.87,
-          "elapsed_ms": 2.4,
-          "avg_latency_ms": 0.0024,
-          "name": "Linear SVM"
-        },
         "complement_nb": {
           "tp": 285,
           "tn": 646,
@@ -85,8 +65,8 @@
           "fpr": 2.12,
           "roc_auc": 96.79,
           "pr_auc": 95.75,
-          "elapsed_ms": 3.9,
-          "avg_latency_ms": 0.0039,
+          "elapsed_ms": 2.5,
+          "avg_latency_ms": 0.0025,
           "name": "Complement Naive Bayes"
         },
         "random_forest": {
@@ -101,25 +81,25 @@
           "fpr": 7.12,
           "roc_auc": 98.5,
           "pr_auc": 97.0,
-          "elapsed_ms": 88.3,
-          "avg_latency_ms": 0.0884,
+          "elapsed_ms": 91.6,
+          "avg_latency_ms": 0.0917,
           "name": "Random Forest"
         },
-        "hist_gradient_boosting": {
-          "tp": 316,
-          "tn": 596,
-          "fp": 64,
-          "fn": 23,
-          "accuracy": 91.29,
-          "precision": 83.16,
-          "recall": 93.22,
-          "f1": 87.9,
-          "fpr": 9.7,
-          "roc_auc": 96.91,
-          "pr_auc": 93.34,
-          "elapsed_ms": 13.6,
-          "avg_latency_ms": 0.0136,
-          "name": "HistGradientBoosting (GBDT)"
+        "xgboost": {
+          "tp": 311,
+          "tn": 623,
+          "fp": 37,
+          "fn": 28,
+          "accuracy": 93.49,
+          "precision": 89.37,
+          "recall": 91.74,
+          "f1": 90.54,
+          "fpr": 5.61,
+          "roc_auc": 97.82,
+          "pr_auc": 96.52,
+          "elapsed_ms": 41.7,
+          "avg_latency_ms": 0.0418,
+          "name": "XGBoost"
         },
         "regex_baseline": {
           "tp": 338,
@@ -133,8 +113,8 @@
           "fpr": 11.21,
           "roc_auc": 94.25,
           "pr_auc": 81.9,
-          "elapsed_ms": 12.2,
-          "avg_latency_ms": 0.0122,
+          "elapsed_ms": 10.6,
+          "avg_latency_ms": 0.0106,
           "name": "Regex Baseline"
         }
       },
@@ -238,25 +218,9 @@
           "fpr": 0.07,
           "roc_auc": 99.99,
           "pr_auc": 99.99,
-          "elapsed_ms": 7.6,
+          "elapsed_ms": 7.5,
           "avg_latency_ms": 0.0003,
           "name": "Logistic Regression"
-        },
-        "linear_svm": {
-          "tp": 10461,
-          "tn": 12081,
-          "fp": 9,
-          "fn": 3,
-          "accuracy": 99.95,
-          "precision": 99.91,
-          "recall": 99.97,
-          "f1": 99.94,
-          "fpr": 0.07,
-          "roc_auc": 99.99,
-          "pr_auc": 99.99,
-          "elapsed_ms": 24.4,
-          "avg_latency_ms": 0.0011,
-          "name": "Linear SVM"
         },
         "complement_nb": {
           "tp": 10376,
@@ -270,8 +234,8 @@
           "fpr": 34.6,
           "roc_auc": 99.57,
           "pr_auc": 99.68,
-          "elapsed_ms": 16.8,
-          "avg_latency_ms": 0.0007,
+          "elapsed_ms": 14.2,
+          "avg_latency_ms": 0.0006,
           "name": "Complement Naive Bayes"
         },
         "random_forest": {
@@ -286,25 +250,25 @@
           "fpr": 0.0,
           "roc_auc": 99.97,
           "pr_auc": 99.97,
-          "elapsed_ms": 106.3,
-          "avg_latency_ms": 0.0047,
+          "elapsed_ms": 83.0,
+          "avg_latency_ms": 0.0037,
           "name": "Random Forest"
         },
-        "hist_gradient_boosting": {
-          "tp": 5077,
-          "tn": 12082,
-          "fp": 8,
-          "fn": 5387,
-          "accuracy": 76.08,
-          "precision": 99.84,
-          "recall": 48.52,
-          "f1": 65.3,
-          "fpr": 0.07,
-          "roc_auc": 99.27,
-          "pr_auc": 99.23,
-          "elapsed_ms": 107.0,
-          "avg_latency_ms": 0.0047,
-          "name": "HistGradientBoosting (GBDT)"
+        "xgboost": {
+          "tp": 10330,
+          "tn": 12083,
+          "fp": 7,
+          "fn": 134,
+          "accuracy": 99.37,
+          "precision": 99.93,
+          "recall": 98.72,
+          "f1": 99.32,
+          "fpr": 0.06,
+          "roc_auc": 99.98,
+          "pr_auc": 99.99,
+          "elapsed_ms": 168.3,
+          "avg_latency_ms": 0.0075,
+          "name": "XGBoost"
         },
         "regex_baseline": {
           "tp": 7866,
@@ -318,8 +282,8 @@
           "fpr": 0.0,
           "roc_auc": 87.59,
           "pr_auc": 86.69,
-          "elapsed_ms": 225.5,
-          "avg_latency_ms": 0.01,
+          "elapsed_ms": 219.7,
+          "avg_latency_ms": 0.0097,
           "name": "Regex Baseline"
         }
       },
@@ -367,25 +331,9 @@
           "fpr": 12.86,
           "roc_auc": 91.57,
           "pr_auc": 74.52,
-          "elapsed_ms": 6.6,
+          "elapsed_ms": 7.1,
           "avg_latency_ms": 0.0005,
           "name": "Logistic Regression"
-        },
-        "linear_svm": {
-          "tp": 1330,
-          "tn": 7708,
-          "fp": 3755,
-          "fn": 164,
-          "accuracy": 69.75,
-          "precision": 26.16,
-          "recall": 89.02,
-          "f1": 40.43,
-          "fpr": 32.76,
-          "roc_auc": 88.12,
-          "pr_auc": 55.94,
-          "elapsed_ms": 24.4,
-          "avg_latency_ms": 0.0019,
-          "name": "Linear SVM"
         },
         "complement_nb": {
           "tp": 1357,
@@ -399,8 +347,8 @@
           "fpr": 0.24,
           "roc_auc": 99.17,
           "pr_auc": 97.72,
-          "elapsed_ms": 13.3,
-          "avg_latency_ms": 0.001,
+          "elapsed_ms": 13.8,
+          "avg_latency_ms": 0.0011,
           "name": "Complement Naive Bayes"
         },
         "random_forest": {
@@ -415,25 +363,25 @@
           "fpr": 0.04,
           "roc_auc": 99.66,
           "pr_auc": 99.1,
-          "elapsed_ms": 64.3,
-          "avg_latency_ms": 0.005,
+          "elapsed_ms": 76.4,
+          "avg_latency_ms": 0.0059,
           "name": "Random Forest"
         },
-        "hist_gradient_boosting": {
-          "tp": 1238,
-          "tn": 11458,
-          "fp": 5,
-          "fn": 256,
-          "accuracy": 97.99,
-          "precision": 99.6,
-          "recall": 82.86,
-          "f1": 90.46,
-          "fpr": 0.04,
-          "roc_auc": 99.82,
-          "pr_auc": 99.21,
-          "elapsed_ms": 48.1,
-          "avg_latency_ms": 0.0037,
-          "name": "HistGradientBoosting (GBDT)"
+        "xgboost": {
+          "tp": 1333,
+          "tn": 11447,
+          "fp": 16,
+          "fn": 161,
+          "accuracy": 98.63,
+          "precision": 98.81,
+          "recall": 89.22,
+          "f1": 93.77,
+          "fpr": 0.14,
+          "roc_auc": 98.36,
+          "pr_auc": 96.54,
+          "elapsed_ms": 117.6,
+          "avg_latency_ms": 0.0091,
+          "name": "XGBoost"
         },
         "regex_baseline": {
           "tp": 1241,
@@ -447,8 +395,8 @@
           "fpr": 0.47,
           "roc_auc": 91.3,
           "pr_auc": 81.55,
-          "elapsed_ms": 250.5,
-          "avg_latency_ms": 0.0193,
+          "elapsed_ms": 258.0,
+          "avg_latency_ms": 0.0199,
           "name": "Regex Baseline"
         }
       },
@@ -496,25 +444,9 @@
           "fpr": 2.04,
           "roc_auc": 99.76,
           "pr_auc": 99.98,
-          "elapsed_ms": 13.8,
-          "avg_latency_ms": 0.0013,
+          "elapsed_ms": 6.6,
+          "avg_latency_ms": 0.0006,
           "name": "Logistic Regression"
-        },
-        "linear_svm": {
-          "tp": 9527,
-          "tn": 867,
-          "fp": 17,
-          "fn": 57,
-          "accuracy": 99.29,
-          "precision": 99.82,
-          "recall": 99.41,
-          "f1": 99.61,
-          "fpr": 1.92,
-          "roc_auc": 99.73,
-          "pr_auc": 99.97,
-          "elapsed_ms": 20.6,
-          "avg_latency_ms": 0.002,
-          "name": "Linear SVM"
         },
         "complement_nb": {
           "tp": 9498,
@@ -528,8 +460,8 @@
           "fpr": 65.16,
           "roc_auc": 90.7,
           "pr_auc": 99.12,
-          "elapsed_ms": 12.5,
-          "avg_latency_ms": 0.0012,
+          "elapsed_ms": 11.3,
+          "avg_latency_ms": 0.0011,
           "name": "Complement Naive Bayes"
         },
         "random_forest": {
@@ -544,25 +476,25 @@
           "fpr": 1.24,
           "roc_auc": 99.6,
           "pr_auc": 99.96,
-          "elapsed_ms": 63.8,
-          "avg_latency_ms": 0.0061,
+          "elapsed_ms": 65.1,
+          "avg_latency_ms": 0.0062,
           "name": "Random Forest"
         },
-        "hist_gradient_boosting": {
-          "tp": 8630,
-          "tn": 868,
-          "fp": 16,
-          "fn": 954,
-          "accuracy": 90.73,
-          "precision": 99.81,
-          "recall": 90.05,
-          "f1": 94.68,
-          "fpr": 1.81,
-          "roc_auc": 99.14,
-          "pr_auc": 99.91,
-          "elapsed_ms": 46.8,
-          "avg_latency_ms": 0.0045,
-          "name": "HistGradientBoosting (GBDT)"
+        "xgboost": {
+          "tp": 9166,
+          "tn": 872,
+          "fp": 12,
+          "fn": 418,
+          "accuracy": 95.89,
+          "precision": 99.87,
+          "recall": 95.64,
+          "f1": 97.71,
+          "fpr": 1.36,
+          "roc_auc": 99.55,
+          "pr_auc": 99.96,
+          "elapsed_ms": 102.3,
+          "avg_latency_ms": 0.0098,
+          "name": "XGBoost"
         },
         "regex_baseline": {
           "tp": 6086,
@@ -576,8 +508,8 @@
           "fpr": 1.24,
           "roc_auc": 81.13,
           "pr_auc": 96.8,
-          "elapsed_ms": 343.0,
-          "avg_latency_ms": 0.0328,
+          "elapsed_ms": 335.3,
+          "avg_latency_ms": 0.032,
           "name": "Regex Baseline"
         }
       },
@@ -625,25 +557,9 @@
           "fpr": null,
           "roc_auc": null,
           "pr_auc": null,
-          "elapsed_ms": 0.8,
-          "avg_latency_ms": 0.001,
+          "elapsed_ms": 0.7,
+          "avg_latency_ms": 0.0009,
           "name": "Logistic Regression"
-        },
-        "linear_svm": {
-          "tp": 733,
-          "tn": 0,
-          "fp": 0,
-          "fn": 3,
-          "accuracy": 99.59,
-          "precision": null,
-          "recall": 99.59,
-          "f1": null,
-          "fpr": null,
-          "roc_auc": null,
-          "pr_auc": null,
-          "elapsed_ms": 3.0,
-          "avg_latency_ms": 0.004,
-          "name": "Linear SVM"
         },
         "complement_nb": {
           "tp": 734,
@@ -658,7 +574,7 @@
           "roc_auc": null,
           "pr_auc": null,
           "elapsed_ms": 1.7,
-          "avg_latency_ms": 0.0023,
+          "avg_latency_ms": 0.0022,
           "name": "Complement Naive Bayes"
         },
         "random_forest": {
@@ -673,25 +589,25 @@
           "fpr": null,
           "roc_auc": null,
           "pr_auc": null,
-          "elapsed_ms": 59.9,
-          "avg_latency_ms": 0.0814,
+          "elapsed_ms": 44.4,
+          "avg_latency_ms": 0.0603,
           "name": "Random Forest"
         },
-        "hist_gradient_boosting": {
-          "tp": 311,
+        "xgboost": {
+          "tp": 716,
           "tn": 0,
           "fp": 0,
-          "fn": 425,
-          "accuracy": 42.26,
+          "fn": 20,
+          "accuracy": 97.28,
           "precision": null,
-          "recall": 42.26,
+          "recall": 97.28,
           "f1": null,
           "fpr": null,
           "roc_auc": null,
           "pr_auc": null,
-          "elapsed_ms": 8.3,
-          "avg_latency_ms": 0.0113,
-          "name": "HistGradientBoosting (GBDT)"
+          "elapsed_ms": 37.2,
+          "avg_latency_ms": 0.0505,
+          "name": "XGBoost"
         },
         "regex_baseline": {
           "tp": 554,
@@ -705,8 +621,8 @@
           "fpr": null,
           "roc_auc": null,
           "pr_auc": null,
-          "elapsed_ms": 11.5,
-          "avg_latency_ms": 0.0156,
+          "elapsed_ms": 9.4,
+          "avg_latency_ms": 0.0128,
           "name": "Regex Baseline"
         }
       },
@@ -794,25 +710,9 @@
           "fpr": null,
           "roc_auc": null,
           "pr_auc": null,
-          "elapsed_ms": 0.5,
-          "avg_latency_ms": 0.0012,
+          "elapsed_ms": 0.6,
+          "avg_latency_ms": 0.0015,
           "name": "Logistic Regression"
-        },
-        "linear_svm": {
-          "tp": 344,
-          "tn": 0,
-          "fp": 0,
-          "fn": 42,
-          "accuracy": 89.12,
-          "precision": null,
-          "recall": 89.12,
-          "f1": null,
-          "fpr": null,
-          "roc_auc": null,
-          "pr_auc": null,
-          "elapsed_ms": 1.6,
-          "avg_latency_ms": 0.0042,
-          "name": "Linear SVM"
         },
         "complement_nb": {
           "tp": 331,
@@ -827,7 +727,7 @@
           "roc_auc": null,
           "pr_auc": null,
           "elapsed_ms": 1.3,
-          "avg_latency_ms": 0.0033,
+          "avg_latency_ms": 0.0035,
           "name": "Complement Naive Bayes"
         },
         "random_forest": {
@@ -842,25 +742,25 @@
           "fpr": null,
           "roc_auc": null,
           "pr_auc": null,
-          "elapsed_ms": 64.0,
-          "avg_latency_ms": 0.1659,
+          "elapsed_ms": 43.1,
+          "avg_latency_ms": 0.1117,
           "name": "Random Forest"
         },
-        "hist_gradient_boosting": {
-          "tp": 355,
+        "xgboost": {
+          "tp": 321,
           "tn": 0,
           "fp": 0,
-          "fn": 31,
-          "accuracy": 91.97,
+          "fn": 65,
+          "accuracy": 83.16,
           "precision": null,
-          "recall": 91.97,
+          "recall": 83.16,
           "f1": null,
           "fpr": null,
           "roc_auc": null,
           "pr_auc": null,
-          "elapsed_ms": 8.4,
-          "avg_latency_ms": 0.0218,
-          "name": "HistGradientBoosting (GBDT)"
+          "elapsed_ms": 8.0,
+          "avg_latency_ms": 0.0206,
+          "name": "XGBoost"
         },
         "regex_baseline": {
           "tp": 253,
@@ -874,8 +774,8 @@
           "fpr": null,
           "roc_auc": null,
           "pr_auc": null,
-          "elapsed_ms": 2.9,
-          "avg_latency_ms": 0.0076,
+          "elapsed_ms": 3.0,
+          "avg_latency_ms": 0.0077,
           "name": "Regex Baseline"
         }
       },
@@ -915,25 +815,9 @@
           "fpr": 6.14,
           "roc_auc": 99.07,
           "pr_auc": 99.1,
-          "elapsed_ms": 26.1,
-          "avg_latency_ms": 0.0006,
+          "elapsed_ms": 25.0,
+          "avg_latency_ms": 0.0005,
           "name": "Logistic Regression"
-        },
-        "linear_svm": {
-          "tp": 22395,
-          "tn": 20656,
-          "fp": 3781,
-          "fn": 269,
-          "accuracy": 91.4,
-          "precision": 85.56,
-          "recall": 98.81,
-          "f1": 91.71,
-          "fpr": 15.47,
-          "roc_auc": 97.82,
-          "pr_auc": 96.94,
-          "elapsed_ms": 65.9,
-          "avg_latency_ms": 0.0014,
-          "name": "Linear SVM"
         },
         "complement_nb": {
           "tp": 22296,
@@ -947,7 +831,7 @@
           "fpr": 19.59,
           "roc_auc": 99.02,
           "pr_auc": 99.14,
-          "elapsed_ms": 41.7,
+          "elapsed_ms": 43.0,
           "avg_latency_ms": 0.0009,
           "name": "Complement Naive Bayes"
         },
@@ -963,25 +847,25 @@
           "fpr": 0.07,
           "roc_auc": 99.89,
           "pr_auc": 99.87,
-          "elapsed_ms": 140.2,
-          "avg_latency_ms": 0.003,
+          "elapsed_ms": 148.4,
+          "avg_latency_ms": 0.0032,
           "name": "Random Forest"
         },
-        "hist_gradient_boosting": {
-          "tp": 15611,
-          "tn": 24408,
-          "fp": 29,
-          "fn": 7053,
-          "accuracy": 84.96,
-          "precision": 99.81,
-          "recall": 68.88,
-          "f1": 81.51,
-          "fpr": 0.12,
-          "roc_auc": 99.6,
-          "pr_auc": 99.59,
-          "elapsed_ms": 195.7,
-          "avg_latency_ms": 0.0042,
-          "name": "HistGradientBoosting (GBDT)"
+        "xgboost": {
+          "tp": 21866,
+          "tn": 24402,
+          "fp": 35,
+          "fn": 798,
+          "accuracy": 98.23,
+          "precision": 99.84,
+          "recall": 96.48,
+          "f1": 98.13,
+          "fpr": 0.14,
+          "roc_auc": 99.77,
+          "pr_auc": 99.82,
+          "elapsed_ms": 317.7,
+          "avg_latency_ms": 0.0067,
+          "name": "XGBoost"
         },
         "regex_baseline": {
           "tp": 16000,
@@ -995,8 +879,8 @@
           "fpr": 0.27,
           "roc_auc": 85.17,
           "pr_auc": 84.46,
-          "elapsed_ms": 846.8,
-          "avg_latency_ms": 0.018,
+          "elapsed_ms": 798.2,
+          "avg_latency_ms": 0.0169,
           "name": "Regex Baseline"
         }
       },

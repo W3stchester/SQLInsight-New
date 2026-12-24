@@ -1,44 +1,41 @@
 # SQL-Sniffer — Reproducible Thesis Tables
 
-Generated: `2026-12-21T15:20:47Z` | Engine: **scikit-learn `1.2.1`** (Python `3.11.2`).
+Generated: `2026-12-24T10:55:10Z` | Engine: **scikit-learn `1.2.1`** (Python `3.11.2`).
 
 ## 1. Dataset Hygiene, Leakage Control & Bias Audit
 
 - Source: `Modified_SQL_Dataset.csv` | Raw: **30,918** | Unique: **30,809** | Duplicates removed: **107** | Conflicts dropped: **2** | Train/Test overlap: **0**
 - Benign keyword bias: `10,923` `SELECT`, `215` `UNION SELECT`, `389` `wp_`.
 - Training-only benign HTTP hard negatives: **`1,200`** synthetic samples (`0` in test/validation folds; `0` overlap with external benchmark).
-- Gradient Boosting note: `xgboost` is unavailable in the offline runtime environment, so scikit-learn's native `HistGradientBoostingClassifier` (XGBoost/LightGBM-family GBDT) is evaluated.
+- Model families (5 total): Linear (`Logistic Regression`), Probabilistic (`Complement Naive Bayes`), Bagging (`Random Forest`, 24 structural features), Boosting (`XGBoost`, sparse TF-IDF `tree_method=hist`), and Non-ML Rule Baseline (`Regex`).
 
 ## 2. Model Comparison (Same Unseen Held-Out Test Set)
 
 | Model | Accuracy | Precision | Recall | F1 | FPR | ROC-AUC | PR-AUC | FP | FN | Latency (ms) | Size (KB) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Logistic Regression | 99.63% | 99.73% | 99.25% | 99.49% | 0.15% | 99.83% | 99.82% | 6 | 17 | 2.9409 | 632.1 |
-| Linear SVM | 99.64% | 99.73% | 99.29% | 99.51% | 0.15% | 99.84% | 99.83% | 6 | 16 | 4.0461 | 1170.7 |
-| Complement Naive Bayes | 93.90% | 86.18% | 99.29% | 92.27% | 9.23% | 99.81% | 99.75% | 360 | 16 | 3.9496 | 1658.7 |
-| Random Forest | 99.71% | 99.65% | 99.56% | 99.60% | 0.21% | 99.97% | 99.97% | 8 | 10 | 27.0878 | 1002.0 |
-| HistGradientBoosting (GBDT) | 99.69% | 99.73% | 99.43% | 99.58% | 0.15% | 99.97% | 99.96% | 6 | 13 | 3.9240 | 237.5 |
-| Regex Baseline | 85.86% | 90.93% | 68.29% | 78.00% | 3.95% | 82.17% | 73.73% | 154 | 717 | 0.0122 | 3.1 |
+| Logistic Regression | 99.63% | 99.73% | 99.25% | 99.49% | 0.15% | 99.83% | 99.82% | 6 | 17 | 2.5587 | 632.1 |
+| Complement Naive Bayes | 93.90% | 86.18% | 99.29% | 92.27% | 9.23% | 99.81% | 99.75% | 360 | 16 | 3.8949 | 1658.7 |
+| Random Forest | 99.71% | 99.65% | 99.56% | 99.60% | 0.21% | 99.97% | 99.97% | 8 | 10 | 23.1439 | 1002.0 |
+| XGBoost | 99.56% | 99.73% | 99.07% | 99.40% | 0.15% | 99.88% | 99.81% | 6 | 21 | 7.1197 | 75.9 |
+| Regex Baseline | 85.86% | 90.93% | 68.29% | 78.00% | 3.95% | 82.17% | 73.73% | 154 | 717 | 0.0105 | 3.1 |
 
 ## 3. 5-Fold Stratified Cross-Validation (Mean ± Std)
 
 | Model | Accuracy | Precision | Recall | F1 | ROC-AUC |
 |---|---:|---:|---:|---:|---:|
 | Logistic Regression | 99.71 ± 0.01% | 99.88 ± 0.04% | 99.33 ± 0.02% | 99.60 ± 0.01% | 99.86 ± 0.03% |
-| Linear SVM | 99.68 ± 0.04% | 99.93 ± 0.03% | 99.20 ± 0.09% | 99.56 ± 0.05% | 99.86 ± 0.05% |
 | Complement Naive Bayes | 93.96 ± 0.21% | 86.25 ± 0.43% | 99.38 ± 0.07% | 92.35 ± 0.25% | 99.84 ± 0.03% |
 | Random Forest | 99.71 ± 0.05% | 99.81 ± 0.04% | 99.40 ± 0.13% | 99.60 ± 0.07% | 99.96 ± 0.02% |
-| HistGradientBoosting (GBDT) | 99.66 ± 0.14% | 99.79 ± 0.18% | 99.28 ± 0.21% | 99.53 ± 0.19% | 99.95 ± 0.03% |
+| XGBoost | 99.63 ± 0.02% | 99.89 ± 0.07% | 99.11 ± 0.06% | 99.49 ± 0.02% | 99.91 ± 0.02% |
 
 ## 3b. Group-Based Evaluation (Template-Skeleton Disjoint)
 
 | Model | GroupShuffleSplit F1 | GroupShuffleSplit Recall | GroupShuffleSplit FPR | 5-Fold GroupKFold F1 | 5-Fold GroupKFold ROC-AUC |
 |---|---:|---:|---:|---:|---:|
 | Logistic Regression | 99.51% | 99.21% | 0.11% | 99.57 ± 0.15% | 99.85 ± 0.11% |
-| Linear SVM | 99.46% | 99.12% | 0.11% | 99.50 ± 0.18% | 99.84 ± 0.12% |
 | Complement Naive Bayes | 94.13% | 99.36% | 6.69% | 91.97 ± 8.03% | 99.82 ± 0.11% |
 | Random Forest | 99.58% | 99.31% | 0.08% | 99.35 ± 0.28% | 99.95 ± 0.03% |
-| HistGradientBoosting (GBDT) | 99.34% | 99.26% | 0.34% | 99.31 ± 0.11% | 99.93 ± 0.04% |
+| XGBoost | 99.56% | 99.21% | 0.06% | 99.45 ± 0.14% | 99.89 ± 0.07% |
 
 ## 4. Normalization Ablation Study (140 Cases)
 
@@ -52,10 +49,9 @@ Generated: `2026-12-21T15:20:47Z` | Engine: **scikit-learn `1.2.1`** (Python `3.
 | Model | Accuracy | Precision | Recall | F1 | FPR | FP | FN |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Logistic Regression | 98.33% | 100.00% | 96.67% | 98.31% | 0.00% | 0 | 1 |
-| Linear SVM | 98.33% | 100.00% | 96.67% | 98.31% | 0.00% | 0 | 1 |
 | Complement Naive Bayes | 95.00% | 100.00% | 90.00% | 94.74% | 0.00% | 0 | 3 |
 | Random Forest | 96.67% | 100.00% | 93.33% | 96.55% | 0.00% | 0 | 2 |
-| HistGradientBoosting (GBDT) | 93.33% | 100.00% | 86.67% | 92.86% | 0.00% | 0 | 4 |
+| XGBoost | 100.00% | 100.00% | 100.00% | 100.00% | 0.00% | 0 | 0 |
 | Regex Baseline | 100.00% | 100.00% | 100.00% | 100.00% | 0.00% | 0 | 0 |
 
 ## 6. Threshold Tuning (Logistic Regression)

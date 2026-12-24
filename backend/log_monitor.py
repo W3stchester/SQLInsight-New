@@ -1,12 +1,13 @@
 """Apache/Nginx access log parser and background file tailer."""
 from __future__ import annotations
 
+import json
 import re
 import threading
 import time
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, unquote_plus
+from urllib.parse import parse_qsl, quote, unquote, unquote_plus
 
 from backend.alerts import notify_detection
 from backend.database import (
@@ -16,13 +17,25 @@ from ml.detect import detect_batch
 
 LOG_CHUNK_SIZE = 500
 POLL_INTERVAL_SECONDS = 0.5
+_MAX_BODY_FIELDS = 20
+_MAX_JSON_DEPTH = 3
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 LOGS_DIR = ROOT_DIR / "logs"
 DEFAULT_LOG_PATH = LOGS_DIR / "access.log"
 
 _REQ_RE = re.compile(r'"(GET|POST|PUT|DELETE|PATCH|HEAD)\s+([^\s"]+)\s+HTTP/[\d.]+"', re.I)
+_COMBINED_TAIL_RE = re.compile(
+    r'"(GET|POST|PUT|DELETE|PATCH|HEAD)\s+([^\s"]+)\s+HTTP/[\d.]+"\s+\d{3}\s+(?:\d+|-)\s+"([^"]*)"\s+"([^"]*)"(?:\s+(.*))?$',
+    re.I,
+)
 _UA_RE = re.compile(r'"([^"]*)"\s*$')
+_SUSPICIOUS_PATH_RE = re.compile(r"""['";`<>()=]|--|\*/|/\*|\s""")
+_SUSPICIOUS_HEADER_RE = re.compile(
+    r"""['"`]|--|/\*|\*/|\b(?:union|select|insert|update|delete|drop|waitfor|sleep|benchmark|pg_sleep|extractvalue|updatexml)\b|\b(?:or|and)\s+\d+\s*=\s*\d+""",
+    re.I,
+)
+_BODY_PREFIX_RE = re.compile(r"^body\s*=\s*", re.I)
 
 
 def format_access_log_line(method: str, req_path: str, query: str, user_agent: str) -> str:
@@ -30,24 +43,172 @@ def format_access_log_line(method: str, req_path: str, query: str, user_agent: s
     return f'[{ts}] "{method} {req_path}?q={quote(query, safe="")} HTTP/1.1" 200 512 "-" "{user_agent}"'
 
 
-def parse_access_log_line(line: str) -> dict[str, str] | None:
-    """Extract method, path, first query parameter, and user-agent from one log line."""
-    req_match = _REQ_RE.search(line.strip())
-    if not req_match or "?" not in req_match.group(2):
+def _extract_json_strings(obj: Any, out: list[str], depth: int = 0) -> None:
+    if depth > _MAX_JSON_DEPTH or len(out) >= _MAX_BODY_FIELDS:
+        return
+    if isinstance(obj, str):
+        val = obj.strip()
+        if val:
+            out.append(val)
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            _extract_json_strings(v, out, depth + 1)
+            if len(out) >= _MAX_BODY_FIELDS:
+                return
+    elif isinstance(obj, list):
+        for item in obj:
+            _extract_json_strings(item, out, depth + 1)
+            if len(out) >= _MAX_BODY_FIELDS:
+                return
+
+
+def _extract_query_values(qs: str) -> list[str]:
+    if not qs:
+        return []
+    pairs = parse_qsl(qs, keep_blank_values=False)
+    if pairs:
+        return [v.strip() for _, v in pairs if v.strip()]
+    raw = unquote_plus(qs).strip()
+    return [raw] if raw else []
+
+
+def _extract_referer_candidates(referer: str) -> list[str]:
+    ref = referer.strip()
+    if not ref or ref == "-":
+        return []
+    out: list[str] = []
+    if "?" in ref:
+        _, ref_qs = ref.split("?", 1)
+        out.extend(_extract_query_values(ref_qs))
+    decoded = unquote_plus(ref) if "%" in ref else ref
+    if _SUSPICIOUS_HEADER_RE.search(decoded):
+        out.append(decoded.strip())
+    return out
+
+
+def _extract_body_candidates(tail: str) -> list[str]:
+    raw = _BODY_PREFIX_RE.sub("", tail.strip()).strip()
+    if not raw or raw == "-":
+        return []
+    # Unwrap matching surrounding quotes when a web server logs the body quoted.
+    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ('"', "'"):
+        inner = raw[1:-1]
+        if raw[0] == '"':
+            inner = inner.replace('\\"', '"').replace("\\\\", "\\")
+        else:
+            inner = inner.replace("\\'", "'").replace("\\\\", "\\")
+        raw = inner.strip()
+    if raw.startswith(("{", "[")):
+        try:
+            parsed_json = json.loads(raw)
+        except (ValueError, TypeError):
+            parsed_json = None
+        if parsed_json is not None:
+            out: list[str] = []
+            _extract_json_strings(parsed_json, out)
+            return out
+    if "=" in raw:
+        return _extract_query_values(raw)[:_MAX_BODY_FIELDS]
+    if _SUSPICIOUS_HEADER_RE.search(raw):
+        return [raw]
+    return []
+
+
+def parse_access_log_entry(line: str) -> tuple[dict[str, str], list[str]] | None:
+    """Extract request metadata and all inspectable SQLi candidates from one log line."""
+    stripped = line.strip()
+    if not stripped:
         return None
-    req_path, qs = req_match.group(2).split("?", 1)
-    first_param = qs.split("&", 1)[0]
-    raw_value = first_param.split("=", 1)[1] if "=" in first_param else first_param
-    query = unquote_plus(raw_value).strip()
-    if not query:
+
+    referer = ""
+    tail = ""
+    user_agent = "AccessLogMonitor"
+    combined_match = _COMBINED_TAIL_RE.search(stripped)
+    if combined_match:
+        method = combined_match.group(1).upper()
+        target = combined_match.group(2)
+        referer = combined_match.group(3)
+        user_agent = combined_match.group(4) or "AccessLogMonitor"
+        tail = combined_match.group(5) or ""
+    else:
+        req_match = _REQ_RE.search(stripped)
+        if not req_match:
+            return None
+        method = req_match.group(1).upper()
+        target = req_match.group(2)
+        ua_match = _UA_RE.search(stripped)
+        if ua_match:
+            user_agent = ua_match.group(1) or "AccessLogMonitor"
+
+    if "?" in target:
+        req_path, qs = target.split("?", 1)
+    else:
+        req_path, qs = target, ""
+
+    candidates: list[str] = []
+    candidates.extend(_extract_query_values(qs))
+
+    decoded_path = unquote(req_path) if "%" in req_path else req_path
+    if decoded_path and _SUSPICIOUS_PATH_RE.search(decoded_path):
+        candidates.append(decoded_path.strip())
+
+    candidates.extend(_extract_referer_candidates(referer))
+
+    decoded_ua = unquote_plus(user_agent) if "%" in user_agent else user_agent
+    if decoded_ua and _SUSPICIOUS_HEADER_RE.search(decoded_ua):
+        candidates.append(decoded_ua.strip())
+
+    if tail:
+        candidates.extend(_extract_body_candidates(tail))
+
+    unique_candidates = list(dict.fromkeys(c for c in candidates if c))
+    if not unique_candidates:
         return None
-    ua_match = _UA_RE.search(line)
-    return {
-        "query": query,
-        "method": req_match.group(1).upper(),
+
+    meta = {
+        "query": unique_candidates[0],
+        "method": method,
         "path": req_path or "/",
-        "user_agent": ua_match.group(1) if ua_match else "AccessLogMonitor",
+        "user_agent": user_agent,
     }
+    return meta, unique_candidates
+
+
+def parse_access_log_line(line: str) -> dict[str, str] | None:
+    """Extract method, path, primary candidate query, and user-agent from one log line."""
+    entry = parse_access_log_entry(line)
+    return entry[0] if entry else None
+
+
+def score_log_entries(
+    entries: list[tuple[str, dict[str, str], list[str]]],
+    *,
+    threshold: float,
+    model_id: str | None,
+    source: str,
+) -> list[dict[str, Any]]:
+    """Run one vectorized batch over all candidates and keep the highest-risk hit per log line."""
+    if not entries:
+        return []
+    flat_queries: list[str] = []
+    slices: list[tuple[int, int]] = []
+    for _, _, cands in entries:
+        start = len(flat_queries)
+        flat_queries.extend(cands)
+        slices.append((start, len(flat_queries)))
+
+    preds = detect_batch(flat_queries, threshold=threshold, model_id=model_id)
+    payloads: list[dict[str, Any]] = []
+    for (line, parsed, _), (start, end) in zip(entries, slices):
+        group = preds[start:end]
+        best = group[0]
+        if any(r["prediction"] == 1 for r in group):
+            best = max(
+                (r for r in group if r["prediction"] == 1),
+                key=lambda r: float(r["confidence"]),
+            )
+        payloads.append({**best, **parsed, "query": best["query"], "source": source, "log_line": line})
+    return payloads
 
 
 class LogMonitor:
@@ -82,23 +243,21 @@ class LogMonitor:
             cfg = get_detection_settings(db)
             model_id = cfg["default_model_id"]
             threshold = cfg["default_threshold"]
-            parsed_items: list[tuple[str, dict[str, str]]] = []
+            entries: list[tuple[str, dict[str, str], list[str]]] = []
             for line in unique:
                 if line in seen:
                     continue
-                parsed = parse_access_log_line(line)
-                if not parsed:
+                parsed_entry = parse_access_log_entry(line)
+                if not parsed_entry:
                     continue
-                parsed_items.append((line, parsed))
+                entries.append((line, parsed_entry[0], parsed_entry[1]))
                 seen.add(line)
 
-            for start in range(0, len(parsed_items), LOG_CHUNK_SIZE):
-                chunk = parsed_items[start : start + LOG_CHUNK_SIZE]
-                preds = detect_batch([p["query"] for _, p in chunk], threshold=threshold, model_id=model_id)
-                payloads = [
-                    {**res, **parsed, "source": "log-monitor", "log_line": line}
-                    for (line, parsed), res in zip(chunk, preds)
-                ]
+            for start in range(0, len(entries), LOG_CHUNK_SIZE):
+                chunk = entries[start : start + LOG_CHUNK_SIZE]
+                payloads = score_log_entries(
+                    chunk, threshold=threshold, model_id=model_id, source="log-monitor",
+                )
                 saved_rows = insert_events_bulk(db, payloads, preview_limit=len(payloads))
                 threats = 0
                 for ev in saved_rows:

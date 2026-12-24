@@ -374,9 +374,16 @@ def main() -> None:
             else (lambda q, m=est: float(m.predict_proba(vectorizer.transform(prepare_texts([q], True)))[0, 1])),
             latency_sample,
         )
+        sweep_m = threshold_sweep(y_te, scores)
+        under_1_m = [r for r in sweep_m if r["fpr"] < 1.0] or sweep_m
+        best_f1_m = max(under_1_m, key=lambda r: (r["f1"], r["recall"], -r["fpr"]))
+        best_rec_m = max(under_1_m, key=lambda r: (r["recall"], r["f1"], -r["fpr"]))
         comparison.append({
             "id": m_id, "name": name, "type": label, "is_deployed": m_id == "logistic_regression",
             "train_seconds": train_s, "latency_ms": lat, "model_size_kb": _file_kb(path), **ev,
+            "threshold_tuning": sweep_m,
+            "recommended_threshold": best_f1_m,
+            "high_recall_threshold": best_rec_m,
         })
         plot_scores[m_id] = (name, scores, color)
         ood_ev = evaluate_predictions(ood_y, est.predict_proba(X_ood)[:, 1])
@@ -386,12 +393,17 @@ def main() -> None:
     # Non-ML Regex/WAF baseline
     regex = RegexBaseline()
     regex_scores = np.asarray(regex.predict_proba(q_te), dtype=float)
+    regex_sweep = threshold_sweep(y_te, regex_scores)
+    regex_pool = [r for r in regex_sweep if r["fpr"] < 1.0] or regex_sweep
     comparison.append({
         "id": "regex_baseline", "name": "Regex Baseline", "type": "Non-ML (WAF Rules)",
         "is_deployed": False, "train_seconds": 0.0,
         "latency_ms": _measure_latency_ms(regex.predict_one, latency_sample),
         "model_size_kb": _file_kb(ROOT_DIR / "ml" / "baseline_regex.py"),
         **evaluate_predictions(y_te, regex_scores),
+        "threshold_tuning": regex_sweep,
+        "recommended_threshold": max(regex_pool, key=lambda r: (r["f1"], r["recall"], -r["fpr"])),
+        "high_recall_threshold": max(regex_pool, key=lambda r: (r["recall"], r["f1"], -r["fpr"])),
     })
     plot_scores["regex_baseline"] = ("Regex Baseline", regex_scores, "#e11d48")
     r_ood = evaluate_predictions(ood_y, np.asarray(regex.predict_proba(ood_q), dtype=float))

@@ -14,7 +14,6 @@ from backend.alerts import (
     update_notification_settings,
     update_smtp_settings,
 )
-from backend.auth import require_admin
 from backend.database import clear_alert_logs, get_db, list_alert_logs
 from backend.schemas import AlertNotificationsUpdateRequest, AlertSmtpUpdateRequest, AlertTestRequest
 
@@ -23,27 +22,27 @@ MAX_PAGE_SIZE = 100
 router = APIRouter(prefix="/api/alerts", tags=["alerts"])
 
 
-@router.get("/settings", dependencies=[Depends(require_admin)])
+@router.get("/settings")
 def alerts_get_settings(db: Session = Depends(get_db)) -> dict[str, Any]:
     return get_alert_settings(db)
 
 
-@router.put("/smtp", dependencies=[Depends(require_admin)])
+@router.put("/smtp")
 def alerts_save_smtp(body: AlertSmtpUpdateRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
     return update_smtp_settings(db, body)
 
 
-@router.put("/notifications", dependencies=[Depends(require_admin)])
+@router.put("/notifications")
 def alerts_save_notifications(body: AlertNotificationsUpdateRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
     return update_notification_settings(db, body)
 
 
-@router.post("/test", dependencies=[Depends(require_admin)])
+@router.post("/test")
 def alerts_send_test(body: AlertTestRequest = AlertTestRequest(), db: Session = Depends(get_db)) -> dict[str, Any]:
     return send_test_email(db, body.recipient)
 
 
-@router.get("/history", dependencies=[Depends(require_admin)])
+@router.get("/history")
 def alerts_history(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=MAX_PAGE_SIZE),
@@ -64,11 +63,11 @@ def alerts_history(
     }
 
 
-@router.delete("/history", dependencies=[Depends(require_admin)])
+@router.delete("/history")
 def alerts_clear_history(db: Session = Depends(get_db)) -> dict[str, Any]:
     return {"status": "ok", "cleared": clear_alert_logs(db)}
 
 
-@router.post("/digest/flush", dependencies=[Depends(require_admin)])
+@router.post("/digest/flush")
 def alerts_flush_digest() -> dict[str, Any]:
     return flush_digest()

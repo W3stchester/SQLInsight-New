@@ -7,7 +7,6 @@ import {
   Globe,
   LayoutDashboard,
   Loader2,
-  Lock,
   Menu,
   ScanLine,
   Server,
@@ -37,18 +36,12 @@ export default function Navbar({
   activeTab,
   onTabChange,
   onClearAll,
-  authRequired = false,
-  isUnlocked = true,
-  onLockOrUnlock,
 }: {
   health: HealthResponse | null
   healthError: string | null
   activeTab: AppTab
   onTabChange: (tab: AppTab) => void
   onClearAll: () => Promise<ClearAllResponse>
-  authRequired?: boolean
-  isUnlocked?: boolean
-  onLockOrUnlock?: () => void
 }) {
   const online = !!health && health.status === 'ok' && !healthError
   const { timeZone, setTimeZone } = useTimeZone()
@@ -136,7 +129,7 @@ export default function Navbar({
           </div>
         </div>
 
-        {/* Topbar actions: Timezone + optional Admin Lock + global Clear All */}
+          {/* Topbar actions: Timezone + global Clear All */}
         <div className="flex shrink-0 items-center gap-2">
           <div className="hidden items-center gap-1.5 rounded-md border border-[rgba(148,163,184,0.2)] bg-[#141923] px-2 sm:flex">
             <Globe className="h-3.5 w-3.5 shrink-0 text-[#8b95a7]" />
@@ -154,21 +147,6 @@ export default function Navbar({
               ))}
             </select>
           </div>
-          {authRequired && onLockOrUnlock && (
-            <button
-              type="button"
-              onClick={onLockOrUnlock}
-              title={isUnlocked ? 'Lock admin session' : 'Unlock admin actions'}
-              className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-[12px] font-semibold transition ${
-                isUnlocked
-                  ? 'border-[rgba(16,185,129,0.35)] bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
-                  : 'border-[rgba(245,158,11,0.35)] bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
-              }`}
-            >
-              <Lock className="h-3.5 w-3.5" />
-              <span>{isUnlocked ? 'Lock' : 'Unlock'}</span>
-            </button>
-          )}
           <button
             type="button"
             onClick={() => {

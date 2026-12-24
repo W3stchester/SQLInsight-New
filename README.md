@@ -28,7 +28,7 @@ A full-stack security monitoring platform powered by a **100% Python backend** (
 
 - **Single source of truth for detection:** Pick the active model and decision threshold once in **Model Lab**; every scan path (Query Scan, CSV Batch, Log Import, and Log Monitor) uses that exact configuration automatically.
 - **Leakage-audited & external ML evaluation:** Deduplicated corpus (`30,809` unique queries, `0` train/test overlap) plus `1,200` training-only benign HTTP hard negatives (`0` external overlap), benchmarked across **5 distinct families** (`Logistic Regression`, `Complement NB`, `Random Forest`, `XGBoost`, `Regex`), 5-fold stratified CV, **GroupShuffleSplit & 5-fold GroupKFold**, cosine similarity audit, 140-case obfuscation ablation, 60-case OOD stress test, and **6 independent external datasets** (`48,100` total rows).
-- **Encrypted secrets & optional admin lock:** SMTP passwords are encrypted at rest with Fernet (`enc::` prefix). Binding defaults to `127.0.0.1:3000`, and setting `ADMIN_TOKEN` enables constant-time Bearer token protection across write/scan, settings, SMTP, monitor control, export, reset, and clear-all endpoints.
+- **Encrypted secrets:** SMTP passwords are encrypted at rest with Fernet (`enc::` prefix). Binding defaults to `127.0.0.1:3000`.
 - **Memory-bounded reads & unbounded exports:** Both Detection Events and Alert Delivery History use server-side `page` / `page_size` pagination (up to `100` rows per page) with direct page-number entry, while CSV/JSON exports stream directly from SQLite via keyset pagination with no row cap.
 - **Safe destructive actions:** Clear separation between events-only **Reset**, email-history **Clear**, and global **Clear All** — each guarded by an explicit confirmation dialog detailing every affected item.
 
@@ -76,7 +76,6 @@ Available from every tab with a confirmation dialog listing everything that will
 │  Python FastAPI + Uvicorn (backend/server.py → backend/main.py)        │
 │  Default bind: 127.0.0.1:3000  ·  Swagger UI: /docs  ·  ReDoc: /redoc  │
 ├────────────────────────────────────────────────────────────────────────┤
-│  • auth.py         Optional constant-time ADMIN_TOKEN guard            │
 │  • schemas.py      Pydantic request validation & OpenAPI schemas       │
 │  • ml/detect.py    In-process .joblib inference, detect_batch() & XAI  │
 │  • log_monitor.py  Threaded Apache/Nginx log tailer & deduplication    │
@@ -199,9 +198,6 @@ Variables can be set in `.env` or passed through the process environment (`.env`
 | `HOST` | `127.0.0.1` | Bind address for Uvicorn. Set `HOST=0.0.0.0` in `.env` (or pass `--host 0.0.0.0`) to expose on a network or container. |
 | `PORT` | `3000` | HTTP server port (overridable via `--port`). |
 | `SQL_SNIFFER_SECRET_KEY` | Auto-generated `runtime/.secret.key` (`0600`) | Secret used to derive the Fernet key that encrypts saved SMTP passwords at rest in SQLite. |
-| `ADMIN_TOKEN` | *(empty — auth disabled)* | Optional secret token verified in constant time via `hmac.compare_digest` (`Authorization: Bearer <token>` or `X-Admin-Token`). When set, protects write/scan endpoints (`scan`, `CSV batch`, `log analyze`), global settings, SMTP/alerts, monitor start/stop, exports, reset, and clear-all routes. |
-
-> **Browser token handling:** When `ADMIN_TOKEN` is enabled, the UI displays a compact lock/unlock control in the top bar and holds the token strictly in JavaScript memory — never in `localStorage` or `sessionStorage`.
 
 ---
 
@@ -211,7 +207,6 @@ Variables can be set in `.env` or passed through the process environment (`.env`
 sql-sniffer/
 ├── backend/                     # Unified Python FastAPI backend
 │   ├── server.py                #   Uvicorn runner (.env loader, CLI flags, SafeH11Protocol)
-│   ├── auth.py                  #   Optional constant-time ADMIN_TOKEN dependency
 │   ├── main.py                  #   Thin FastAPI entry mounting modular routers & SPA serving
 │   ├── csv_utils.py             #   Shared CSV column detection, label parsing & TP/TN/FP/FN helpers
 │   ├── routers/                 #   Modular API routers (system, detection, events, model_eval, alerts)
@@ -235,10 +230,10 @@ sql-sniffer/
 ├── frontend/                    # React 19 + Vite + TypeScript + Tailwind dashboard
 │   ├── vite.config.ts           #   Build & chunking config
 │   └── src/
-│       ├── App.tsx              #   4-tab shell, polling, global state & unlock modal
+│       ├── App.tsx              #   4-tab shell, polling & global state
 │       ├── types.ts             #   Shared API & UI TypeScript interfaces
 │       ├── index.css            #   Tailwind base styles & custom borderless range sliders
-│       ├── lib/                 #   api.ts (in-memory token), csv.ts, format.ts, usePolling.ts
+│       ├── lib/                 #   api.ts, csv.ts, format.ts, usePolling.ts
 │       └── components/
 │           ├── Dashboard.tsx    #   Overview KPIs, charts, filters, pagination & review modal
 │           ├── Scanner.tsx      #   Single query scanner & live 5-model comparison
@@ -271,7 +266,7 @@ sql-sniffer/
 |---|---|
 | [`docs/PRESENTATION.md`](docs/PRESENTATION.md) | Unified Persian defense & presentation guide (scope, metrics, external benchmark, Q&A, demo script) |
 | [`docs/EXTERNAL_BENCHMARKS.md`](docs/EXTERNAL_BENCHMARKS.md) | Full 5-model benchmark across all 6 external datasets (`47,101` new deduplicated rows) & diagnostic error analysis |
-| [`docs/API.md`](docs/API.md) | Complete REST API reference, pagination contracts, streaming exports & `ADMIN_TOKEN` auth matrix |
+| [`docs/API.md`](docs/API.md) | Complete REST API reference, pagination contracts & streaming exports |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Component diagram, SQLite WAL table schemas & key architectural decisions |
 | [`docs/MODEL.md`](docs/MODEL.md) | Normalization, feature extraction, 5 compared models (incl. XGBoost), XAI methods & training artifacts |
 | [`docs/DATASET.md`](docs/DATASET.md) | Dataset cleaning counts, leakage verification, WordPress bias audit & OOD/obfuscation sets |

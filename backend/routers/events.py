@@ -1,14 +1,14 @@
 """Events listing, review labels, timezone-aware streaming export, and stats routes."""
 from __future__ import annotations
 
+import asyncio
 import math
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from backend.auth import require_admin
 from backend.csv_utils import read_metrics_json
 from backend.database import (
     count_events,
@@ -21,6 +21,7 @@ from backend.database import (
     stream_events_json,
     update_event_ground_truth,
 )
+from backend.realtime import broker
 from backend.schemas import EventReviewUpdateRequest
 
 MAX_PAGE_SIZE = 100
@@ -28,7 +29,37 @@ MAX_PAGE_SIZE = 100
 router = APIRouter(prefix="/api", tags=["events"])
 
 
-@router.patch("/events/{event_id}/review", dependencies=[Depends(require_admin)])
+@router.get("/events/stream")
+async def stream_events(request: Request) -> StreamingResponse:
+    """Push real-time notifications whenever events are created, reviewed, or cleared."""
+    sub = broker.subscribe(asyncio.get_running_loop())
+
+    async def event_generator():
+        try:
+            yield f"event: connected\ndata: {{\"seq\":{broker.current_seq()}}}\n\n"
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    message = await asyncio.wait_for(sub.queue.get(), timeout=15.0)
+                    yield message
+                except asyncio.TimeoutError:
+                    yield ": keep-alive\n\n"
+        finally:
+            broker.unsubscribe(sub)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.patch("/events/{event_id}/review")
 def review_event(
     event_id: int,
     body: EventReviewUpdateRequest,
@@ -78,7 +109,7 @@ def list_events(
     }
 
 
-@router.get("/events/export", dependencies=[Depends(require_admin)])
+@router.get("/events/export")
 def export_events(
     format: str = Query(default="json"),
     verdict: str | None = None,

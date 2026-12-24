@@ -58,7 +58,6 @@ cat .env.example
 **توضیح:**
 - `HOST` (پیش‌فرض `127.0.0.1`) و `PORT` (پیش‌فرض `3000`).
 - `SQL_SNIFFER_SECRET_KEY`: کلید رمزنگاری Fernet برای رمز عبور SMTP (اگر خالی باشد به‌صورت خودکار در `runtime/.secret.key` با سطح دسترسی `0600` ساخته می‌شود).
-- `ADMIN_TOKEN`: اگر مقدار بگیرد، مسیرهای نوشتنی/اسکن/تنظیمات/خروجی‌گیری با هدر Bearer قفل می‌شوند (با مقایسه زمان‌ثابت `hmac.compare_digest`). برای راحتی دمو معمولاً خالی می‌گذاریم تا احراز هویت خاموش باشد.
 
 ### گام ۲.۴ — اجرای پروژه (ساخت/فعال‌سازی خودکار `venv` + بیلد فرانت‌اند + راه‌اندازی سرور پایتون)
 ```bash
@@ -97,7 +96,6 @@ python3 scripts/traffic_simulator.py --mode log --count 20 --interval 0.5 --atta
 ```bash
 python3 scripts/traffic_simulator.py --mode api --count 12 --interval 0.6 --attack-ratio 0.5
 ```
-*(اگر `ADMIN_TOKEN` فعال بود، فلگ `--token YOUR_TOKEN` اضافه می‌شود.)*  
 **توضیح:** «در این حالت شبیه‌ساز مستقیماً به `POST /api/scan` درخواست JSON می‌زند و همان لحظه `verdict`، درصد ریسک و `attack_type` را در ترمینال نشان می‌دهد.»
 
 ### گام ۳.۳ — حالت ۳: ترکیبی (`--mode both`)
@@ -108,19 +106,17 @@ python3 scripts/traffic_simulator.py --mode both --count 6 --interval 0.5
 
 ---
 
-## ۴. نمایش و تست APIهای موجود (همه ۲۸ مسیر `/api/*`) *(زمان پیشنهادی: ۳ دقیقه)*
+## ۴. نمایش و تست APIهای موجود (همه ۲۶ مسیر `/api/*`) *(زمان پیشنهادی: ۳ دقیقه)*
 
 ### گام ۴.۱ — نمایش Swagger UI و ReDoc
-- باز کردن `http://127.0.0.1:3000/docs` (تمام ۲۸ مسیر به‌صورت دسته‌بندی‌شده با اسکیماهای Pydantic).
+- باز کردن `http://127.0.0.1:3000/docs` (تمام ۲۶ مسیر به‌صورت دسته‌بندی‌شده با اسکیماهای Pydantic).
 - اشاره سریع به `http://127.0.0.1:3000/redoc`.
 - تست مستقیم یک `POST /api/scan` داخل Swagger با دکمه **Try it out → Execute**.
 
-### گام ۴.۲ — فهرست کامل ۲۸ مسیر API
+### گام ۴.۲ — فهرست کامل ۲۶ مسیر API
 | دسته | متد و مسیر | کاربرد |
 |---|---|---|
 | **System** | `GET /api/health` | وضعیت سرور، بارگذاری مدل، دیتابیس و مانیتور |
-| | `GET /api/auth/status` | وضعیت فعال/غیرفعال بودن قفل `ADMIN_TOKEN` |
-| | `POST /api/auth/verify` | بررسی صحت توکن ادمین |
 | | `GET /api/model` | کل محتوای `metrics.json` (۵ مدل، CV، گروهی، شباهت، Ablation، OOD) |
 | | `GET /api/settings/detection` | دریافت مدل و آستانه سراسری فعال |
 | | `PUT /api/settings/detection` | ذخیره مدل و آستانه سراسری جدید |
@@ -173,7 +169,6 @@ curl -s "http://127.0.0.1:3000/api/events/export?format=csv&tz=UTC" | head -n 5
 curl -s http://127.0.0.1:3000/api/model/external-benchmarks | python3 -m json.tool
 curl -s -N -X POST "http://127.0.0.1:3000/api/model/evaluate-external?bundled_id=owasp_burp_sqli&model_id=logistic_regression&threshold=0.5&tz=Asia/Tehran" | tail -n 3
 ```
-*(اگر `ADMIN_TOKEN` فعال بود، `-H "Authorization: Bearer YOUR_TOKEN"` را به درخواست‌های محافظت‌شده اضافه کنید.)*
 
 ---
 
@@ -255,7 +250,6 @@ curl -s -N -X POST "http://127.0.0.1:3000/api/model/evaluate-external?bundled_id
 |---|---|
 | `backend/server.py` | اجرای Uvicorn با خواندن `.env`، فلگ‌های `--host`/`--port`، نصب خودکار پکیج‌های جاافتاده در کانتینر خام و کلاس `SafeH11Protocol` (حذف هدرهای `Upgrade` غیر-WebSocket برای جلوگیری از خطای `400` پشت پروکسی). |
 | `backend/main.py` | ورودی سبک ۵۳ خطی FastAPI: وصل‌کردن ۵ روتر، `init_db` و `_load_bundle()` هنگام startup و سرو کردن SPA ساخته‌شده در `frontend/dist/`. |
-| `backend/auth.py` | محافظ اختیاری `require_admin` با مقایسه زمان‌ثابت (`hmac.compare_digest`). |
 | `backend/crypto.py` | مشتق‌سازی کلید و رمزنگاری/رمزگشایی **Fernet** برای رمز SMTP (پیشوند `enc::`). |
 | `backend/models.py` | ۴ جدول SQLAlchemy ORM: `events`، `system_settings`، `alert_settings` و `alert_logs`. |
 | `backend/database.py` | موتور SQLite با حالت **WAL**، تبدیل تایم‌زون (`Asia/Tehran` / `UTC`)، فیلترهای مشترک، صفحه‌بندی سمت سرور، خروجی جریانی CSV/JSON با keyset pagination و بدون سقف ردیف، و تابع `clear_all_data`. |
@@ -268,7 +262,7 @@ curl -s -N -X POST "http://127.0.0.1:3000/api/model/evaluate-external?bundled_id
 ### پ) فرانت‌اند (`frontend/src/`)
 | فایل / پوشه | مسئولیت دقیق |
 |---|---|
-| `App.tsx` | پوسته ۴ تبی، مدیریت polling، تایم‌زون، مودال بازگشایی `ADMIN_TOKEN` (فقط در حافظه JS، نه `localStorage`). |
+| `App.tsx` | پوسته ۴ تبی، مدیریت polling و تایم‌زون. |
 | `lib/api.ts` | توابع `fetch` و خواننده استریم NDJSON (`evaluateExternalDatasetStream`). |
 | `lib/csv.ts` | اعتبارسنجی قطعه‌ای ۴ MB فایل‌های CSV بزرگ و ابزارهای مشترک. |
 | `lib/format.ts` و `lib/timezone.tsx` | قالب‌بندی واقعی تاریخ/ساعت بر اساس `Asia/Tehran` و `UTC`. |
@@ -286,7 +280,7 @@ curl -s -N -X POST "http://127.0.0.1:3000/api/model/evaluate-external?bundled_id
 python3 -m unittest discover -s tests -v
 ```
 - **`tests/test_ml.py`:** تست نرمال‌سازی (URL دوبل، کامنت درون‌خطی، hex/CHAR، `unclosed_comment` و `high_noise`)، حذف تکراری/تعارض، کشف نشت داده، وکتورسازی و ۲۴ ویژگی ساختاری، `test_hard_negatives_zero_external_overlap` و `test_live_five_model_comparison`.
-- **`tests/test_api.py`:** تست سلامت، قفل `ADMIN_TOKEN`، اسکن و مقایسه ۵ مدل، برچسب‌گذاری و ماتریس `TP/TN/FP/FN`، تایم‌زون و استریم CSV/JSON، استریم خارجی NDJSON، رمزنگاری SMTP + Cooldown + Digest، صفحه‌بندی تاریخچه و `clear-all`.
+- **`tests/test_api.py`:** تست سلامت، حذف مسیرهای `auth`، اسکن و مقایسه ۵ مدل، ثابت‌بودن رویدادهای قبلی و ستون‌های `model_id`/`threshold`، برچسب‌گذاری و ماتریس `TP/TN/FP/FN`، تایم‌زون و استریم CSV/JSON، استریم خارجی NDJSON، رمزنگاری SMTP + Cooldown + Digest، صفحه‌بندی تاریخچه و `clear-all`.
 - **نتیجه فعلی:** **`35/35` تست موفق** + تایپ‌چک TypeScript (`npm run lint`) و بیلد تولیدی (`npm run build`) سالم.
 
 ---

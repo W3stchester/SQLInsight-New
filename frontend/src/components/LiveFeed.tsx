@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Clock, Download, Inbox, Info, Loader2, RotateCcw, Search, ShieldAlert, ShieldCheck, X } from 'lucide-react'
 import { downloadEventsExport, patchEventReview } from '../lib/api'
 import type { EventFilterParams, ReviewFilter, ScanEvent } from '../types'
-import { absoluteTime, clamp, formatTimestamp, getTimeZoneDisplayName, truncate } from '../lib/format'
+import { absoluteTime, clamp, formatModelName, formatModelShortName, formatThreshold, formatTimestamp, getTimeZoneDisplayName, truncate } from '../lib/format'
 import { useTimeZone } from '../lib/timezone'
 import { ExplanationList, PayloadBoxes } from './Scanner'
 import { Card, ConfirmModal, EmptyState, SectionHeader, Skeleton, VerdictBadge } from './ui'
@@ -272,12 +272,13 @@ export default function LiveFeed({
         ) : (
           <>
             <div className="scroll-thin max-h-[28rem] overflow-auto">
-              <table className="w-full min-w-[780px] border-collapse text-left text-[12.5px]">
+              <table className="w-full min-w-[880px] border-collapse text-left text-[12.5px]">
                 <thead>
                   <tr className="border-b border-[rgba(148,163,184,0.13)] text-[11.5px] font-semibold text-[#8b95a7]">
                     <th className="py-2 pr-3">Payload &amp; Rule Tag</th>
                     <th className="px-3 py-2">Verdict</th>
                     <th className="px-3 py-2">Review</th>
+                    <th className="px-3 py-2">Engine</th>
                     <th className="px-3 py-2">Source</th>
                     <th className="px-3 py-2 text-right">Risk</th>
                     <th className="py-2 pl-3 text-right">Time ({getTimeZoneDisplayName(timeZone)})</th>
@@ -440,6 +441,18 @@ function FeedRow({ event, timeZone, onClick }: { event: ScanEvent; timeZone: str
       </td>
       <td className="px-3 py-2.5"><VerdictBadge verdict={event.verdict} /></td>
       <td className="px-3 py-2.5"><ReviewOutcomeBadge outcome={event.outcome} /></td>
+      <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[11px]" title={formatModelName(event.model_id) ?? 'Not recorded (legacy event)'}>
+        {event.model_id ? (
+          <div className="leading-tight">
+            <span className="text-[#cbd5e1]">{formatModelShortName(event.model_id)}</span>
+            {formatThreshold(event.threshold) && (
+              <span className="block text-[10px] text-[#7dd3fc]">{formatThreshold(event.threshold)}</span>
+            )}
+          </div>
+        ) : (
+          <span className="text-[#647084]">Legacy</span>
+        )}
+      </td>
       <td className="px-3 py-2.5 font-mono text-[11px] text-[#8b95a7]">{event.source ?? 'scanner'}</td>
       <td className="px-3 py-2.5 text-right font-mono text-[12px] tabular-nums text-[#cbd5e1]">
         {(event.confidence * 100).toFixed(event.confidence < 0.01 ? 2 : 0)}%
@@ -510,6 +523,11 @@ function EventDetailModal({
             <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[12px] text-[#8b95a7]">
               <span>Event #{event.id}</span><span>-</span><span className="font-mono">{absoluteTime(event.ts, timeZone)}</span><span>-</span>
               <span className="font-mono">{event.source ?? 'scanner'}</span>
+              <span>-</span>
+              <span className="font-mono text-[#7dd3fc]">
+                {formatModelName(event.model_id) ?? 'Legacy (unrecorded model)'}
+                {formatThreshold(event.threshold) ? ` (${formatThreshold(event.threshold)})` : ''}
+              </span>
             </div>
           </div>
           <button type="button" onClick={onClose} aria-label="Close event details" className="grid h-8 w-8 shrink-0 place-items-center rounded-md border border-[rgba(148,163,184,0.16)] text-[#8b95a7] hover:text-[#f1f5f9]">
@@ -581,7 +599,7 @@ function EventDetailModal({
         )}
 
         <PayloadBoxes event={event} rawLabel="Raw Payload" />
-        <ExplanationList items={event.explanation ?? []} isThreat={isThreat} />
+        <ExplanationList items={event.explanation ?? []} isThreat={isThreat} modelId={event.model_id} source={event.source} />
 
         {event.log_line && (
           <div className="mt-2.5 rounded-md border border-[rgba(148,163,184,0.12)] bg-[#0c1017] p-2.5">

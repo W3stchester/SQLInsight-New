@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from backend.crypto import encrypt_secret, is_encrypted
 from backend.models import AlertLog, AlertSettings, Base, Event, SystemSettings
+from backend.realtime import publish_event_change
 from ml.detect import DEFAULT_THRESHOLD, MODEL_META, VALID_MODELS
 
 RUNTIME_DIR = Path(__file__).resolve().parents[1] / "runtime"
@@ -30,8 +31,9 @@ engine = create_engine(
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
 
 CSV_COLUMNS = [
-    "id", "ts", "verdict", "ground_truth", "outcome", "risk_pct", "attack_type", "attack_type_method",
-    "source", "method", "path", "latency_ms", "obfuscation_flags", "top_features", "query",
+    "id", "ts", "verdict", "ground_truth", "outcome", "risk_pct", "model_id", "threshold",
+    "attack_type", "attack_type_method", "source", "method", "path", "latency_ms",
+    "obfuscation_flags", "top_features", "query",
 ]
 
 
@@ -95,8 +97,13 @@ def _migrate_sqlite_columns() -> None:
             str(row[1])
             for row in conn.execute(text("PRAGMA table_info(events)")).fetchall()
         }
-        if event_cols and "ground_truth" not in event_cols:
-            conn.execute(text("ALTER TABLE events ADD COLUMN ground_truth INTEGER"))
+        if event_cols:
+            if "ground_truth" not in event_cols:
+                conn.execute(text("ALTER TABLE events ADD COLUMN ground_truth INTEGER"))
+            if "model_id" not in event_cols:
+                conn.execute(text("ALTER TABLE events ADD COLUMN model_id TEXT"))
+            if "threshold" not in event_cols:
+                conn.execute(text("ALTER TABLE events ADD COLUMN threshold REAL"))
 
 
 def _encrypt_legacy_smtp_passwords() -> None:
@@ -123,6 +130,7 @@ def init_db() -> None:
             conn.execute(text("CREATE INDEX IF NOT EXISTS idx_events_verdict ON events (verdict)"))
             conn.execute(text("CREATE INDEX IF NOT EXISTS idx_events_attack_type ON events (attack_type)"))
             conn.execute(text("CREATE INDEX IF NOT EXISTS idx_events_ground_truth ON events (ground_truth)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS idx_events_model_id ON events (model_id)"))
             conn.execute(text("CREATE INDEX IF NOT EXISTS idx_alert_logs_ts ON alert_logs (ts)"))
             conn.execute(text("CREATE INDEX IF NOT EXISTS idx_alert_logs_status ON alert_logs (status)"))
     _encrypt_legacy_smtp_passwords()
@@ -237,6 +245,7 @@ def clear_all_data(db: Session) -> dict[str, Any]:
     db.query(AlertSettings).delete()
     db.query(SystemSettings).delete()
     db.commit()
+    publish_event_change("cleared", cleared_events)
     return {
         "cleared_events": cleared_events,
         "cleared_alert_logs": cleared_logs,
@@ -256,6 +265,8 @@ def _to_event_record(payload: dict[str, Any], ts: str) -> dict[str, Any]:
         "prediction": int(payload["prediction"]),
         "confidence": float(payload["confidence"]),
         "verdict": str(payload["verdict"]),
+        "model_id": str(payload["model_id"]) if payload.get("model_id") else None,
+        "threshold": round(float(payload["threshold"]), 2) if payload.get("threshold") is not None else None,
         "attack_type": payload.get("attack_type"),
         "attack_type_method": payload.get("attack_type_method"),
         "explanation_json": json.dumps(payload.get("explanation") or []),
@@ -278,6 +289,7 @@ def insert_event(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
     db.add(event)
     db.commit()
     db.refresh(event)
+    publish_event_change("created", 1)
     return event.to_dict()
 
 
@@ -289,6 +301,7 @@ def insert_events_bulk(db: Session, payloads: list[dict[str, Any]], preview_limi
     records = [_to_event_record(p, ts) for p in payloads]
     db.bulk_insert_mappings(Event, records)
     db.commit()
+    publish_event_change("created", len(records))
     if preview_limit <= 0:
         return []
     take = min(preview_limit, len(records))
@@ -304,6 +317,7 @@ def update_event_ground_truth(db: Session, event_id: int, ground_truth: int | No
     row.ground_truth = (1 if int(ground_truth) == 1 else 0) if ground_truth is not None else None
     db.commit()
     db.refresh(row)
+    publish_event_change("reviewed", 1)
     return row.to_dict()
 
 
@@ -470,6 +484,7 @@ def stream_events_csv(
         verdict=verdict, attack_type=attack_type, source=source, min_risk=min_risk, q=q, hours=hours, review=review
     ):
         gt = e.get("ground_truth")
+        thresh = e.get("threshold")
         writer.writerow([
             e["id"],
             format_iso_in_tz(e["ts"], resolved_tz),
@@ -477,6 +492,8 @@ def stream_events_csv(
             "" if gt is None else gt,
             e.get("outcome") or "",
             round(e["confidence"] * 100.0, 2),
+            e.get("model_id") or "",
+            "" if thresh is None else f"{float(thresh):.2f}",
             e.get("attack_type") or "",
             e.get("attack_type_method") or "",
             e.get("source") or "",
@@ -535,6 +552,8 @@ def clear_events(db: Session) -> int:
     count = int(db.query(func.count(Event.id)).scalar() or 0)
     db.query(Event).delete()
     db.commit()
+    if count > 0:
+        publish_event_change("cleared", count)
     return count
 
 

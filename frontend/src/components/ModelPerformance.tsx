@@ -1,13 +1,21 @@
 import { useEffect, useMemo, useState } from 'react'
-import { BrainCircuit, Info, ShieldCheck } from 'lucide-react'
 import { compactNumber } from '../lib/format'
 import type { DetectionSettings, ModelResponse } from '../types'
-import { Card, Skeleton } from './ui'
+import { Skeleton } from './ui'
 import { ComparisonTable, RocPrCurves, ThresholdTuningPanel } from './model/EvaluationCharts'
 import ExternalDatasetPanel from './model/ExternalDatasetPanel'
 import LeakageAndGroupPanels from './model/LeakageAndGroupPanels'
 import ModelConfigCard from './model/ModelConfigCard'
-import { ConfusionGrid, mergeCurves, Metric } from './model/shared'
+import { ConfusionGrid, mergeCurves } from './model/shared'
+
+type ModelLabTab = 'overview' | 'curves' | 'validation' | 'external'
+
+const SUB_TABS: Array<{ id: ModelLabTab; label: string }> = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'curves', label: 'Curves & Threshold' },
+  { id: 'validation', label: 'Validation & Audits' },
+  { id: 'external', label: 'External Testing' },
+]
 
 export default function ModelPerformance({
   model,
@@ -22,6 +30,7 @@ export default function ModelPerformance({
   const rocData = useMemo(() => (comparison.length ? mergeCurves(comparison, 'roc_curve') : []), [comparison])
   const prData = useMemo(() => (comparison.length ? mergeCurves(comparison, 'pr_curve') : []), [comparison])
 
+  const [subTab, setSubTab] = useState<ModelLabTab>('overview')
   const [defaultModelId, setDefaultModelId] = useState(detectionSettings?.default_model_id ?? 'logistic_regression')
   const [defaultThreshold, setDefaultThreshold] = useState(detectionSettings?.default_threshold ?? 0.5)
 
@@ -39,116 +48,192 @@ export default function ModelPerformance({
     { id: 'regex_baseline', name: 'Regex Baseline' },
   ]
 
+  const savedModelId = detectionSettings?.default_model_id ?? defaultModelId
+  const selectedModel = comparison.find((m) => m.id === defaultModelId) ?? comparison[0] ?? null
+  const isUnsavedSelection = defaultModelId !== savedModelId
+  const savedModelName = modelChoices.find((m) => m.id === savedModelId)?.name ?? savedModelId
+  const activeRecThreshold = selectedModel?.recommended_threshold?.threshold ?? model?.recommended_threshold?.threshold
+  const dataset = model?.dataset
+  const hardNegCount = model?.hard_negative_augmentation?.count ?? 0
+
   return (
-    <section id="model" className="scroll-mt-20 space-y-4">
+    <section id="model" className="scroll-mt-20 space-y-5">
       <ModelConfigCard
         defaultModelId={defaultModelId}
         defaultThreshold={defaultThreshold}
         onModelIdChange={setDefaultModelId}
         onThresholdChange={setDefaultThreshold}
-        recommendedThreshold={model?.recommended_threshold?.threshold}
+        recommendedThreshold={activeRecThreshold}
         modelChoices={modelChoices}
         detectionSettings={detectionSettings}
         onDetectionSettingsChange={onDetectionSettingsChange}
       />
 
-      <Card className="p-5">
-        <div className="mb-3 flex flex-wrap items-start justify-between gap-3 lg:mb-1.5">
-          <div className="min-w-0">
-            <div className="mb-0.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#647084]">
-              Scientific Evaluation - Model Lab
-            </div>
-            <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-[#f1f5f9]">
-              Model Performance &amp; Comparison
-            </h2>
-            <p className="mt-1 text-[12.5px] text-[#8b95a7]">
-              {model
-                ? `Deployed: ${model.model} - scikit-learn ${model.sklearn_version ?? '1.2'} - ${compactNumber(model.features.n_features)} TF-IDF n-grams - ${model.headline.latency_ms.toFixed(2)} ms/query - ${model.headline.model_size_kb} KB (.joblib)`
-                : 'Evaluation metrics'}
-            </p>
-          </div>
-          <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#93c5fd]">
-            <BrainCircuit className="h-4 w-4 text-[#3b82f6]" />
-            scikit-learn {model?.sklearn_version ?? ''} - {model?.model ?? 'LogisticRegression'}
-          </span>
+      {/* Clean segmented sub-tab navigation */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[rgba(148,163,184,0.12)] pb-3">
+        <div
+          role="tablist"
+          aria-label="Model Lab sections"
+          className="inline-flex flex-wrap items-center gap-1 rounded-md border border-[rgba(148,163,184,0.14)] bg-[#0c1017] p-1"
+        >
+          {SUB_TABS.map((t) => {
+            const active = subTab === t.id
+            return (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setSubTab(t.id)}
+                className={`whitespace-nowrap rounded px-3.5 py-1.5 text-[12.5px] font-medium transition ${
+                  active
+                    ? 'bg-[#1e293b] text-[#f8fafc] shadow-sm'
+                    : 'text-[#8b95a7] hover:text-[#e2e8f0]'
+                }`}
+              >
+                {t.label}
+              </button>
+            )
+          })}
         </div>
 
-        {!model ? (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-            <Skeleton className="h-40 w-full lg:col-span-2" />
-            <Skeleton className="h-40 w-full" />
+        {model && (
+          <div className="text-[12px] text-[#647084]">
+            <span>sklearn {model.sklearn_version ?? '1.2'}</span>
+            <span aria-hidden="true" className="mx-1.5 text-[#334155]">·</span>
+            <span className="font-mono tabular-nums">{compactNumber(model.features.n_features)} features</span>
           </div>
-        ) : (
-          <div className="space-y-5">
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-3 lg:gap-x-3 lg:gap-y-1.5">
-              <div className="flex flex-col gap-2.5 lg:col-span-2 lg:row-start-2">
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                  <Metric label="Accuracy" value={`${model.headline.accuracy.toFixed(2)}%`} />
-                  <Metric label="Precision" value={`${model.headline.precision.toFixed(2)}%`} />
-                  <Metric label="Recall" value={`${model.headline.recall.toFixed(2)}%`} />
-                  <Metric label="F1 Score" value={`${model.headline.f1.toFixed(2)}%`} />
-                </div>
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                  <Metric label="ROC-AUC" value={`${model.headline.roc_auc.toFixed(2)}%`} accent="text-[#38bdf8]" />
-                  <Metric label="PR-AUC" value={`${model.headline.pr_auc.toFixed(2)}%`} accent="text-[#38bdf8]" />
-                  <Metric label="FPR" value={`${model.headline.fpr.toFixed(2)}%`} accent="text-[#6ee7b7]" />
-                  <Metric label="Latency" value={`${model.headline.latency_ms.toFixed(2)} ms`} accent="text-[#cbd5e1]" />
-                </div>
-              </div>
-              <div className="flex flex-col lg:contents">
-                <div className="mb-1.5 flex h-4 items-center justify-between gap-2 lg:col-start-3 lg:row-start-1 lg:mb-0">
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#647084]">Confusion Matrix</span>
-                  <span className="font-mono text-[11px] text-[#647084]">{compactNumber(model.experiment_1.samples)} unseen test</span>
-                </div>
-                <div className="flex flex-1 flex-col lg:col-start-3 lg:row-start-2">
-                  <ConfusionGrid cm={model.experiment_1.confusion_matrix} />
-                </div>
-              </div>
-            </div>
+        )}
+      </div>
 
-            {model.dataset && (
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-md border border-[rgba(148,163,184,0.13)] bg-[#0e121a] px-3.5 py-2.5 text-[12px] text-[#8b95a7]">
-                <span className="inline-flex items-center gap-1.5 font-semibold text-[#6ee7b7]">
-                  <ShieldCheck className="h-3.5 w-3.5" />Leakage-free split verified
-                </span>
-                <span>Raw: <strong className="font-mono text-[#f1f5f9]">{model.dataset.raw_rows.toLocaleString()}</strong></span>
-                <span>Unique: <strong className="font-mono text-[#f1f5f9]">{model.dataset.unique_rows.toLocaleString()}</strong></span>
-                <span>Duplicates removed: <strong className="font-mono text-[#cbd5e1]">{model.dataset.duplicates_removed}</strong></span>
-                <span>Label conflicts dropped: <strong className="font-mono text-[#cbd5e1]">{model.dataset.label_conflicts_dropped}</strong></span>
-                <span>Train/Test overlap: <strong className="font-mono text-[#6ee7b7]">{model.dataset.leakage_overlap}</strong></span>
-                {model.dataset.bias_audit && (
-                  <span className="w-full border-t border-[rgba(148,163,184,0.1)] pt-1.5 text-[11px] text-[#647084]">
-                    Bias audit (benign class):{' '}
-                    <strong className="font-mono text-[#94a3b8]">{model.dataset.bias_audit.benign_with_select.toLocaleString()}</strong> contain <code className="font-mono">SELECT</code> -{' '}
-                    <strong className="font-mono text-[#94a3b8]">{model.dataset.bias_audit.benign_with_union_select.toLocaleString()}</strong> contain <code className="font-mono">UNION SELECT</code> -{' '}
-                    <strong className="font-mono text-[#94a3b8]">{model.dataset.bias_audit.benign_with_wp_prefix.toLocaleString()}</strong> contain <code className="font-mono">wp_</code> (WordPress queries).
+      {/* Unified Train / Test Provenance Strip (consistent across Overview, Curves & Threshold, Validation & Audits) */}
+      {subTab !== 'external' && dataset && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] leading-relaxed text-[#8b95a7]">
+          <span>
+            <strong className="font-medium text-[#cbd5e1]">Dataset:</strong>{' '}
+            <code className="font-mono text-[#e2e8f0]">{dataset.file}</code>{' '}
+            <span className="font-mono tabular-nums text-[#94a3b8]">(80% Train / 20% Test)</span>
+          </span>
+          <span aria-hidden="true" className="text-[#475569]">·</span>
+          <span>
+            <strong className="font-medium text-[#cbd5e1]">Train:</strong>{' '}
+            <span className="font-mono tabular-nums text-[#94a3b8]">
+              {dataset.train_size.toLocaleString()}
+              {hardNegCount > 0 ? ` + ${hardNegCount.toLocaleString()} hard negatives` : ''}
+            </span>
+          </span>
+          <span aria-hidden="true" className="text-[#475569]">·</span>
+          <span>
+            <strong className="font-medium text-[#cbd5e1]">Test:</strong>{' '}
+            <span className="font-mono tabular-nums text-[#94a3b8]">
+              {dataset.test_size.toLocaleString()} unseen rows (
+              <span className="text-[#6ee7b7]">{dataset.leakage_overlap} overlap</span>)
+            </span>
+          </span>
+          <span aria-hidden="true" className="text-[#475569]">·</span>
+          <span className="font-mono tabular-nums text-[#647084]">
+            {dataset.unique_rows.toLocaleString()} unique / {dataset.raw_rows.toLocaleString()} raw
+          </span>
+        </div>
+      )}
+
+      {!model ? (
+        <div className="space-y-4">
+          <Skeleton className="h-36 w-full" />
+          <Skeleton className="h-64 w-full" />
+        </div>
+      ) : (
+        <div role="tabpanel" className="space-y-5">
+          {subTab === 'overview' && selectedModel && (
+            <>
+              <div className="panel p-5">
+                <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+                  <div>
+                    <h3 className="text-[14px] font-semibold tracking-[-0.01em] text-[#f1f5f9]">
+                      Active Model Summary — {selectedModel.name}
+                    </h3>
+                    <p className="mt-0.5 text-[12px] text-[#8b95a7]">
+                      Evaluated on {compactNumber(selectedModel.samples)} unseen held-out samples at{' '}
+                      <span className="font-mono tabular-nums text-[#cbd5e1]">t=0.50</span>
+                      {isUnsavedSelection && (
+                        <span className="text-[#7dd3fc]">
+                          {' '}· Unsaved preview (saved active: {savedModelName})
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                  <span className="font-mono text-[11.5px] tabular-nums text-[#647084]">
+                    {selectedModel.type} · {selectedModel.model_size_kb.toFixed(1)} KB
                   </span>
-                )}
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+                  <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-[rgba(148,163,184,0.12)] bg-[rgba(148,163,184,0.12)] lg:col-span-6">
+                    {[
+                      { label: 'F1 Score', value: `${selectedModel.f1.toFixed(2)}%`, sub: `Accuracy ${selectedModel.accuracy.toFixed(2)}%`, accent: 'text-[#f8fafc]' },
+                      { label: 'Recall', value: `${selectedModel.recall.toFixed(2)}%`, sub: `Precision ${selectedModel.precision.toFixed(2)}%`, accent: 'text-[#f8fafc]' },
+                      { label: 'FPR', value: `${selectedModel.fpr.toFixed(2)}%`, sub: `Latency ${selectedModel.latency_ms.toFixed(2)} ms`, accent: selectedModel.fpr < 1 ? 'text-[#6ee7b7]' : 'text-[#fda4af]' },
+                      { label: 'ROC-AUC', value: `${selectedModel.roc_auc.toFixed(2)}%`, sub: `PR-AUC ${selectedModel.pr_auc.toFixed(2)}%`, accent: 'text-[#7dd3fc]' },
+                    ].map((k) => (
+                      <div key={k.label} className="flex flex-col justify-center bg-[#0c1017] px-3.5 py-3">
+                        <div className="text-[11px] font-medium text-[#8b95a7]">{k.label}</div>
+                        <div className={`mt-1 font-mono text-[20px] font-semibold leading-tight tabular-nums ${k.accent}`}>{k.value}</div>
+                        <div className="mt-0.5 font-mono text-[10.5px] tabular-nums text-[#647084]">{k.sub}</div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex flex-col lg:col-span-6">
+                    <ConfusionGrid cm={selectedModel.confusion_matrix} />
+                  </div>
+                </div>
               </div>
-            )}
 
-            {comparison.length > 0 && <ComparisonTable comparison={comparison} />}
-            {rocData.length > 0 && <RocPrCurves rocData={rocData} prData={prData} comparison={comparison} />}
-            <LeakageAndGroupPanels model={model} />
-            <ThresholdTuningPanel model={model} />
+              {comparison.length > 0 && (
+                <ComparisonTable
+                  comparison={comparison}
+                  activeModelId={defaultModelId}
+                  savedModelId={savedModelId}
+                  onSelectModel={setDefaultModelId}
+                />
+              )}
+            </>
+          )}
 
+          {subTab === 'curves' && (
+            <>
+              {rocData.length > 0 && (
+                <RocPrCurves
+                  rocData={rocData}
+                  prData={prData}
+                  comparison={comparison}
+                  activeModelId={defaultModelId}
+                />
+              )}
+              <ThresholdTuningPanel
+                model={model}
+                selectedModel={selectedModel}
+                onSelectThreshold={setDefaultThreshold}
+              />
+            </>
+          )}
+
+          {subTab === 'validation' && <LeakageAndGroupPanels model={model} />}
+
+          {subTab === 'external' && (
             <ExternalDatasetPanel
               modelId={defaultModelId}
               threshold={defaultThreshold}
               modelChoices={modelChoices}
             />
+          )}
+        </div>
+      )}
 
-            <div className="flex items-start gap-2 rounded-md border border-[rgba(148,163,184,0.13)] bg-[#0c1017] px-3.5 py-2.5 text-[11.5px] text-[#8b95a7]">
-              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#38bdf8]" />
-              <span>
-                <strong className="text-[#cbd5e1]">Transparency Note:</strong>{' '}
-                {model.attack_type_note ?? 'Attack type labels are assigned via post-detection rule tagging (Regex), NOT multi-class ML.'}{' '}
-                Reproducible via <code className="font-mono text-[#e2e8f0]">python3 ml/train_model.py</code>.
-              </span>
-            </div>
-          </div>
-        )}
-      </Card>
+      <p className="text-[11.5px] text-[#647084]">
+        {model?.attack_type_note ?? 'Attack type labels are assigned via post-detection rule tagging (Regex), not multi-class ML.'}
+        <span aria-hidden="true" className="mx-1.5 text-[#334155]">·</span>
+        Reproducible via <code className="font-mono text-[#94a3b8]">python3 ml/train_model.py</code>.
+      </p>
     </section>
   )
 }

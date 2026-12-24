@@ -8,7 +8,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from backend.alerts import notify_batch_summary, notify_detection
-from backend.auth import require_admin
 from backend.csv_utils import (
     BATCH_CHUNK_SIZE,
     MAX_BATCH_PREVIEW,
@@ -22,7 +21,7 @@ from backend.database import (
     insert_event,
     insert_events_bulk,
 )
-from backend.log_monitor import format_access_log_line, monitor, parse_access_log_line
+from backend.log_monitor import format_access_log_line, monitor, parse_access_log_entry, score_log_entries
 from backend.schemas import BatchScanRequest, MonitorAnalyzeRequest, MonitorStartRequest, ScanRequest
 from ml.detect import detect, detect_batch
 
@@ -31,7 +30,7 @@ DEFAULT_UA = "SQL-Sniffer-Client"
 router = APIRouter(prefix="/api", tags=["detection"])
 
 
-@router.post("/scan", dependencies=[Depends(require_admin)])
+@router.post("/scan")
 def scan_query(body: ScanRequest, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
     query = body.query.strip()
     if not query:
@@ -59,7 +58,7 @@ def scan_query(body: ScanRequest, request: Request, db: Session = Depends(get_db
     return out
 
 
-@router.post("/scan/batch", dependencies=[Depends(require_admin)])
+@router.post("/scan/batch")
 def scan_batch(body: BatchScanRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
     queries, labels, _ = parse_csv_rows(body.csv)
     cfg = get_detection_settings(db)
@@ -138,17 +137,17 @@ def monitor_status() -> dict[str, Any]:
     return monitor.status()
 
 
-@router.post("/monitor/start", dependencies=[Depends(require_admin)])
+@router.post("/monitor/start")
 def monitor_start(body: MonitorStartRequest = MonitorStartRequest()) -> dict[str, Any]:
     return monitor.start(body.log_path)
 
 
-@router.post("/monitor/stop", dependencies=[Depends(require_admin)])
+@router.post("/monitor/stop")
 def monitor_stop() -> dict[str, Any]:
     return monitor.stop()
 
 
-@router.post("/monitor/analyze", dependencies=[Depends(require_admin)])
+@router.post("/monitor/analyze")
 def monitor_analyze(body: MonitorAnalyzeRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
     raw_lines = [line.strip() for line in body.lines.splitlines() if line.strip()]
     if not raw_lines:
@@ -159,9 +158,13 @@ def monitor_analyze(body: MonitorAnalyzeRequest, db: Session = Depends(get_db)) 
     new_lines = [ln for ln in unique_lines if ln not in seen_in_db]
     skipped_duplicates = len(raw_lines) - len(new_lines)
 
-    parsed_items = [(ln, p) for ln in new_lines if (p := parse_access_log_line(ln))]
-    if not parsed_items and skipped_duplicates == 0:
-        raise HTTPException(status_code=400, detail="No valid Apache/Nginx log lines with query strings found")
+    entries = [
+        (ln, entry[0], entry[1])
+        for ln in new_lines
+        if (entry := parse_access_log_entry(ln))
+    ]
+    if not entries and skipped_duplicates == 0:
+        raise HTTPException(status_code=400, detail="No valid Apache/Nginx log lines with inspectable inputs found")
 
     cfg = get_detection_settings(db)
     model_id = cfg["default_model_id"]
@@ -170,13 +173,11 @@ def monitor_analyze(body: MonitorAnalyzeRequest, db: Session = Depends(get_db)) 
     processed = 0
     attacks = 0
     preview: list[dict[str, Any]] = []
-    for start in range(0, len(parsed_items), BATCH_CHUNK_SIZE):
-        chunk = parsed_items[start : start + BATCH_CHUNK_SIZE]
-        preds = detect_batch([p["query"] for _, p in chunk], threshold=threshold, model_id=model_id)
-        payloads = [
-            {**res, **parsed, "source": "log-import", "log_line": line}
-            for (line, parsed), res in zip(chunk, preds)
-        ]
+    for start in range(0, len(entries), BATCH_CHUNK_SIZE):
+        chunk = entries[start : start + BATCH_CHUNK_SIZE]
+        payloads = score_log_entries(
+            chunk, threshold=threshold, model_id=model_id, source="log-import",
+        )
         saved_rows = insert_events_bulk(db, payloads, preview_limit=len(payloads))
         processed += len(saved_rows)
         for ev in saved_rows:

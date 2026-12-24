@@ -63,11 +63,11 @@ export function usePolling<T>(
     }
 
     void run()
-    const id = window.setInterval(() => void run(), intervalMs)
+    const id = intervalMs > 0 ? window.setInterval(() => void run(), intervalMs) : null
     return () => {
       cancelled = true
       activeController?.abort()
-      window.clearInterval(id)
+      if (id !== null) window.clearInterval(id)
     }
   }, [intervalMs, key, nonce])
 

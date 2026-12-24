@@ -101,3 +101,58 @@ export function truncate(s: string, max = 64): string {
 export function clamp(n: number, min = 0, max = 100): number {
   return Math.min(max, Math.max(min, n))
 }
+
+const MODEL_DISPLAY_NAMES: Record<string, string> = {
+  logistic_regression: 'Logistic Regression',
+  complement_nb: 'Complement Naive Bayes',
+  random_forest: 'Random Forest',
+  xgboost: 'XGBoost',
+  regex_baseline: 'Regex Baseline',
+}
+
+const MODEL_SHORT_NAMES: Record<string, string> = {
+  logistic_regression: 'LogReg',
+  complement_nb: 'CNB',
+  random_forest: 'RF',
+  xgboost: 'XGBoost',
+  regex_baseline: 'Regex',
+}
+
+/** Human-readable full name for a recorded event model_id (returns null if unrecorded). */
+export function formatModelName(modelId: string | null | undefined): string | null {
+  const key = (modelId ?? '').trim()
+  if (!key) return null
+  return MODEL_DISPLAY_NAMES[key] ?? key
+}
+
+/** Compact label for table columns showing each event's own recorded model. */
+export function formatModelShortName(modelId: string | null | undefined): string {
+  const key = (modelId ?? '').trim()
+  if (!key) return '—'
+  return MODEL_SHORT_NAMES[key] ?? key
+}
+
+/** Formatted threshold badge text (e.g. "t=0.50") or null when missing on legacy rows. */
+export function formatThreshold(threshold: number | null | undefined): string | null {
+  if (typeof threshold !== 'number' || !Number.isFinite(threshold)) return null
+  return `t=${threshold.toFixed(2)}`
+}
+
+/** Accurate XAI method label matching the model that produced the event. */
+export function getExplanationMethodLabel(
+  modelId: string | null | undefined,
+  source?: string | null,
+): string {
+  switch ((modelId ?? '').trim()) {
+    case 'logistic_regression':
+      return 'XAI - coef × x'
+    case 'xgboost':
+      return source === 'scanner' ? 'XAI - TreeSHAP' : 'XAI - Feature Importance'
+    case 'random_forest':
+      return 'XAI - Feature Importance'
+    case 'regex_baseline':
+      return 'Matched Rules'
+    default:
+      return 'XAI'
+  }
+}

@@ -6,7 +6,6 @@ export interface HealthResponse {
   model_loaded: boolean
   storage?: string
   monitor_running?: boolean
-  auth_required?: boolean
 }
 
 export interface FeatureContribution {
@@ -41,8 +40,8 @@ export interface ScanEvent {
   attack_type_method?: string | null
   explanation?: FeatureContribution[]
   latency_ms?: number
-  model_id?: string
-  threshold?: number
+  model_id?: string | null
+  threshold?: number | null
   comparison?: ModelComparisonVerdict[]
   ts: string
   method: string | null
@@ -153,6 +152,9 @@ export interface ModelComparisonRow {
   model_size_kb: number
   roc_curve: CurvePoint[]
   pr_curve: CurvePoint[]
+  threshold_tuning?: ThresholdRow[]
+  recommended_threshold?: ThresholdRow
+  high_recall_threshold?: ThresholdRow
 }
 
 export interface MeanStd {
@@ -439,6 +441,13 @@ export interface ModelResponse {
     test_size?: number
   }
   comparison?: ModelComparisonRow[]
+  hard_negative_augmentation?: {
+    count: number
+    generator?: string
+    seed?: number
+    applied_to?: string
+    external_overlap?: number
+  }
   cross_validation?: Record<string, CvModelSummary>
   similarity_audit?: SimilarityAudit
   group_evaluation?: GroupEvaluation

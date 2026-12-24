@@ -4,7 +4,7 @@ import {
 } from 'lucide-react'
 import { postScan } from '../lib/api'
 import type { DetectionSettings, FeatureContribution, ModelComparisonVerdict, ScanEvent } from '../types'
-import { absoluteTime, clamp, formatTimestamp } from '../lib/format'
+import { absoluteTime, clamp, formatModelName, formatThreshold, formatTimestamp, getExplanationMethodLabel } from '../lib/format'
 import { useTimeZone } from '../lib/timezone'
 import { VerdictBadge } from './ui'
 
@@ -167,16 +167,27 @@ export function PayloadBoxes({ event, rawLabel = 'Inspected payload' }: { event:
   )
 }
 
-export function ExplanationList({ items, isThreat }: { items: FeatureContribution[]; isThreat: boolean }) {
+export function ExplanationList({
+  items,
+  isThreat,
+  modelId,
+  source,
+}: {
+  items: FeatureContribution[]
+  isThreat: boolean
+  modelId?: string | null
+  source?: string | null
+}) {
   if (!items.length) return null
   const maxAbs = Math.max(...items.map((x) => Math.abs(x.contribution)), 0.01)
+  const methodLabel = getExplanationMethodLabel(modelId, source)
 
   return (
     <div className="mt-3 rounded-md border border-[rgba(148,163,184,0.13)] bg-[#0c1017] p-3">
       <div className="mb-2 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[#8b95a7]">
           <Sparkles className="h-3.5 w-3.5 text-[#38bdf8]" />
-          <span>Detection Rationale (XAI - coef × x)</span>
+          <span>Detection Rationale ({methodLabel})</span>
         </div>
         <span className="text-[10.5px] text-[#647084]">
           {isThreat ? 'Top signals raising risk' : 'Top signals lowering risk'}
@@ -252,7 +263,8 @@ function ResultCard({ event, modelLabel }: { event: ScanEvent; modelLabel: strin
   const { timeZone } = useTimeZone()
   const isThreat = event.verdict === 'Suspicious'
   const pct = clamp(event.confidence * 100)
-  const activeLabel = modelLabel || event.model_id || 'Logistic Regression'
+  const activeLabel = formatModelName(event.model_id) || modelLabel || 'Logistic Regression'
+  const threshLabel = formatThreshold(event.threshold)
 
   return (
     <div className={`mt-4 rounded-lg border bg-[#0e121a] p-4 ${isThreat ? 'border-[rgba(244,63,94,0.28)]' : 'border-[rgba(16,185,129,0.28)]'}`}>
@@ -265,7 +277,7 @@ function ResultCard({ event, modelLabel }: { event: ScanEvent; modelLabel: strin
             <div className="flex flex-wrap items-center gap-2">
               <VerdictBadge verdict={event.verdict} size="lg" />
               <span className="font-mono text-[11px] text-[#7dd3fc]">
-                {activeLabel}{typeof event.threshold === 'number' ? ` - t=${event.threshold.toFixed(2)}` : ''}
+                {activeLabel}{threshLabel ? ` - ${threshLabel}` : ''}
               </span>
               {typeof event.latency_ms === 'number' && (
                 <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[#647084]">
@@ -299,8 +311,8 @@ function ResultCard({ event, modelLabel }: { event: ScanEvent; modelLabel: strin
       </div>
 
       <PayloadBoxes event={event} />
-      <ExplanationList items={event.explanation ?? []} isThreat={isThreat} />
-      <LiveModelComparison items={event.comparison ?? []} activeModelId={event.model_id} threshold={event.threshold} />
+      <ExplanationList items={event.explanation ?? []} isThreat={isThreat} modelId={event.model_id} source={event.source} />
+      <LiveModelComparison items={event.comparison ?? []} activeModelId={event.model_id ?? undefined} threshold={event.threshold ?? undefined} />
 
       <div className="mt-3 flex flex-wrap items-center gap-x-4 text-[12px] text-[#8b95a7]">
         {event.method && event.path && <span className="font-mono text-[#cbd5e1]">{event.method} {event.path}</span>}

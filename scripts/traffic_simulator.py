@@ -9,9 +9,6 @@ Examples:
     # Stream live API scans continuously (Ctrl+C to stop)
     python3 scripts/traffic_simulator.py --mode api --count 0 --interval 1.0
 
-    # If ADMIN_TOKEN is enabled on the server:
-    python3 scripts/traffic_simulator.py --mode api --token YOUR_TOKEN --count 10
-
     # Both append to logs/access.log and call POST /api/scan
     python3 scripts/traffic_simulator.py --mode both --count 15
 """
@@ -19,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import random
 import time
 import urllib.error
@@ -85,7 +81,7 @@ def _append_log(log_path: Path, line: str) -> None:
         fh.flush()
 
 
-def _send_api_scan(base_url: str, query: str, req_path: str, ua: str, token: str) -> tuple[int, str]:
+def _send_api_scan(base_url: str, query: str, req_path: str, ua: str) -> tuple[int, str]:
     url = base_url.rstrip("/") + "/api/scan"
     payload = json.dumps({
         "query": query,
@@ -95,8 +91,6 @@ def _send_api_scan(base_url: str, query: str, req_path: str, ua: str, token: str
         "user_agent": ua,
     }).encode("utf-8")
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
@@ -131,11 +125,6 @@ def main() -> None:
         "--url",
         default="http://127.0.0.1:3000",
         help="SQL-Sniffer base URL for --mode api/both (default: http://127.0.0.1:3000).",
-    )
-    parser.add_argument(
-        "--token",
-        default=os.environ.get("ADMIN_TOKEN", ""),
-        help="Optional ADMIN_TOKEN Bearer value (defaults to ADMIN_TOKEN env var).",
     )
     parser.add_argument(
         "--count",
@@ -197,7 +186,7 @@ def main() -> None:
                 parts.append("-> log appended")
 
             if args.mode in ("api", "both"):
-                code, info = _send_api_scan(args.url, query, req_path, ua, args.token.strip())
+                code, info = _send_api_scan(args.url, query, req_path, ua)
                 parts.append(f"-> api[{code}] {info}")
 
             print(" | ".join(parts), flush=True)
