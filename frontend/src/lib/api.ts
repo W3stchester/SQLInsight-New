@@ -4,6 +4,7 @@ import type {
   AlertSettings,
   BatchScanResponse,
   ClearAllResponse,
+  CustomTrainStatus,
   DetectionSettings,
   EventFilterParams,
   EventsResponse,
@@ -373,3 +374,113 @@ export async function flushAlertDigest(): Promise<{ status: string; count: numbe
   if (!res.ok) throw new Error(await readError(res, 'Failed to flush digest'))
   return (await res.json()) as { status: string; count: number }
 }
+
+export const getCustomTrainStatus = (signal?: AbortSignal) =>
+  getJson<CustomTrainStatus>('/api/model/custom-train/status', signal)
+
+export function startCustomTrainUpload(
+  file: File,
+  onUploadProgress: (loaded: number, total: number) => void,
+  signal?: AbortSignal,
+  profileName?: string,
+): Promise<CustomTrainStatus> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    const qs = new URLSearchParams({ filename: file.name || 'custom_dataset.csv' })
+    const trimmedName = (profileName ?? '').trim()
+    if (trimmedName) qs.set('name', trimmedName)
+    xhr.open('POST', `/api/model/custom-train?${qs.toString()}`, true)
+    xhr.setRequestHeader('Content-Type', 'text/csv; charset=utf-8')
+    xhr.setRequestHeader('Accept', 'application/json')
+
+    const onAbort = () => xhr.abort()
+    if (signal) {
+      if (signal.aborted) {
+        reject(new DOMException('Upload aborted', 'AbortError'))
+        return
+      }
+      signal.addEventListener('abort', onAbort, { once: true })
+    }
+
+    const cleanup = () => {
+      if (signal) signal.removeEventListener('abort', onAbort)
+    }
+
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable) {
+        onUploadProgress(ev.loaded, ev.total)
+      }
+    }
+
+    xhr.onload = () => {
+      cleanup()
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText) as CustomTrainStatus)
+        } catch {
+          reject(new Error('Invalid response from training server.'))
+        }
+        return
+      }
+      let msg = `Failed to start custom training (HTTP ${xhr.status})`
+      try {
+        const body = JSON.parse(xhr.responseText) as { detail?: string; error?: string }
+        if (typeof body.detail === 'string' && body.detail) msg = body.detail
+        else if (body.error) msg = body.error
+      } catch {
+        // ignore parse failure
+      }
+      reject(new Error(msg))
+    }
+
+    xhr.onerror = () => {
+      cleanup()
+      reject(new Error('Network error while uploading CSV.'))
+    }
+
+    xhr.onabort = () => {
+      cleanup()
+      reject(new DOMException('Upload aborted', 'AbortError'))
+    }
+
+    xhr.send(file)
+  })
+}
+
+export async function cancelCustomTrain(): Promise<CustomTrainStatus> {
+  const res = await fetch('/api/model/custom-train/cancel', {
+    method: 'POST',
+    headers: buildHeaders({ Accept: 'application/json' }),
+  })
+  if (!res.ok) throw new Error(await readError(res, 'Failed to cancel training'))
+  return (await res.json()) as CustomTrainStatus
+}
+
+export async function activateTrainingProfile(profileId: string): Promise<CustomTrainStatus> {
+  const res = await fetch(`/api/model/profiles/${encodeURIComponent(profileId)}/activate`, {
+    method: 'POST',
+    headers: buildHeaders({ Accept: 'application/json' }),
+  })
+  if (!res.ok) throw new Error(await readError(res, 'Failed to switch training profile'))
+  return (await res.json()) as CustomTrainStatus
+}
+
+export async function renameTrainingProfile(profileId: string, name: string): Promise<CustomTrainStatus> {
+  const res = await fetch(`/api/model/profiles/${encodeURIComponent(profileId)}`, {
+    method: 'PUT',
+    headers: buildHeaders({ 'Content-Type': 'application/json', Accept: 'application/json' }),
+    body: JSON.stringify({ name }),
+  })
+  if (!res.ok) throw new Error(await readError(res, 'Failed to rename training profile'))
+  return (await res.json()) as CustomTrainStatus
+}
+
+export async function deleteTrainingProfile(profileId: string): Promise<CustomTrainStatus> {
+  const res = await fetch(`/api/model/profiles/${encodeURIComponent(profileId)}`, {
+    method: 'DELETE',
+    headers: buildHeaders({ Accept: 'application/json' }),
+  })
+  if (!res.ok) throw new Error(await readError(res, 'Failed to delete training profile'))
+  return (await res.json()) as CustomTrainStatus
+}
+

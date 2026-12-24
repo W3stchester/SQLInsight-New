@@ -81,3 +81,8 @@ broker = EventBroker()
 def publish_event_change(action: str, count: int = 1) -> int:
     """Notify connected dashboards that events were created, reviewed, or cleared."""
     return broker.publish("events", {"action": action, "count": int(count)})
+
+
+def publish_model_change(action: str, dataset: str = "") -> int:
+    """Notify connected dashboards that active ML artifacts were retrained or reset."""
+    return broker.publish("model", {"action": action, "dataset": dataset})

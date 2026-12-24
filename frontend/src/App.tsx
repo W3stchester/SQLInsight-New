@@ -42,6 +42,7 @@ export default function App() {
   const [debouncedQ, setDebouncedQ] = useState('')
   const [resetKey, setResetKey] = useState(0)
   const [clearAllKey, setClearAllKey] = useState(0)
+  const [modelVersion, setModelVersion] = useState(0)
 
   const refreshDetectionSettings = useCallback(() => {
     getDetectionSettings()
@@ -120,7 +121,13 @@ export default function App() {
     events.refresh()
   }, [stats.refresh, events.refresh])
 
-  useEventStream(handleScanned)
+  const handleModelChanged = useCallback(() => {
+    model.refresh()
+    stats.refresh()
+    setModelVersion((v) => v + 1)
+  }, [model.refresh, stats.refresh])
+
+  useEventStream(handleScanned, { onModelUpdate: handleModelChanged })
 
   const handleResetEvents = useCallback(async () => {
     const res = await postReset()
@@ -210,6 +217,8 @@ export default function App() {
                 <ModelPerformance
                   key={clearAllKey}
                   model={model.data}
+                  modelVersion={modelVersion}
+                  onModelChanged={handleModelChanged}
                   detectionSettings={detectionSettings}
                   onDetectionSettingsChange={setDetectionSettings}
                 />

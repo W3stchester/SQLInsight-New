@@ -1,0 +1,1003 @@
+{
+  "generated_at": "2026-12-24T11:44:50Z",
+  "threshold": 0.5,
+  "models": [
+    {
+      "id": "logistic_regression",
+      "name": "Logistic Regression"
+    },
+    {
+      "id": "complement_nb",
+      "name": "Complement Naive Bayes"
+    },
+    {
+      "id": "random_forest",
+      "name": "Random Forest"
+    },
+    {
+      "id": "xgboost",
+      "name": "XGBoost"
+    },
+    {
+      "id": "regex_baseline",
+      "name": "Regex Baseline"
+    }
+  ],
+  "datasets": [
+    {
+      "id": "webinject2026_sqli",
+      "name": "WebInject2026 + PayloadsAllTheThings",
+      "file": "external_webinject2026_sqli.csv",
+      "kind": "balanced_external",
+      "description": "339 PayloadsAllTheThings SQLi + 660 unseen WebInject2026 benign HTTP params (routine + hard-negative).",
+      "rows": 999,
+      "positives": 339,
+      "negatives": 660,
+      "single_class": false,
+      "overlap_with_train": 1,
+      "overlap_pct": 0.1,
+      "models": {
+        "logistic_regression": {
+          "tp": 311,
+          "tn": 644,
+          "fp": 16,
+          "fn": 28,
+          "accuracy": 95.6,
+          "precision": 95.11,
+          "recall": 91.74,
+          "f1": 93.39,
+          "fpr": 2.42,
+          "roc_auc": 98.55,
+          "pr_auc": 97.41,
+          "elapsed_ms": 0.9,
+          "avg_latency_ms": 0.0009,
+          "name": "Logistic Regression"
+        },
+        "complement_nb": {
+          "tp": 285,
+          "tn": 646,
+          "fp": 14,
+          "fn": 54,
+          "accuracy": 93.19,
+          "precision": 95.32,
+          "recall": 84.07,
+          "f1": 89.34,
+          "fpr": 2.12,
+          "roc_auc": 96.79,
+          "pr_auc": 95.75,
+          "elapsed_ms": 2.5,
+          "avg_latency_ms": 0.0025,
+          "name": "Complement Naive Bayes"
+        },
+        "random_forest": {
+          "tp": 319,
+          "tn": 613,
+          "fp": 47,
+          "fn": 20,
+          "accuracy": 93.29,
+          "precision": 87.16,
+          "recall": 94.1,
+          "f1": 90.5,
+          "fpr": 7.12,
+          "roc_auc": 98.5,
+          "pr_auc": 97.0,
+          "elapsed_ms": 91.6,
+          "avg_latency_ms": 0.0917,
+          "name": "Random Forest"
+        },
+        "xgboost": {
+          "tp": 311,
+          "tn": 623,
+          "fp": 37,
+          "fn": 28,
+          "accuracy": 93.49,
+          "precision": 89.37,
+          "recall": 91.74,
+          "f1": 90.54,
+          "fpr": 5.61,
+          "roc_auc": 97.82,
+          "pr_auc": 96.52,
+          "elapsed_ms": 41.7,
+          "avg_latency_ms": 0.0418,
+          "name": "XGBoost"
+        },
+        "regex_baseline": {
+          "tp": 338,
+          "tn": 586,
+          "fp": 74,
+          "fn": 1,
+          "accuracy": 92.49,
+          "precision": 82.04,
+          "recall": 99.71,
+          "f1": 90.01,
+          "fpr": 11.21,
+          "roc_auc": 94.25,
+          "pr_auc": 81.9,
+          "elapsed_ms": 10.6,
+          "avg_latency_ms": 0.0106,
+          "name": "Regex Baseline"
+        }
+      },
+      "lr_by_category": [
+        {
+          "category": "benign_hard_neg:code",
+          "total": 56,
+          "correct": 54,
+          "positives": 0,
+          "negatives": 56,
+          "accuracy": 96.43
+        },
+        {
+          "category": "benign_hard_neg:encoded",
+          "total": 51,
+          "correct": 50,
+          "positives": 0,
+          "negatives": 51,
+          "accuracy": 98.04
+        },
+        {
+          "category": "benign_hard_neg:log",
+          "total": 32,
+          "correct": 30,
+          "positives": 0,
+          "negatives": 32,
+          "accuracy": 93.75
+        },
+        {
+          "category": "benign_hard_neg:markup",
+          "total": 24,
+          "correct": 20,
+          "positives": 0,
+          "negatives": 24,
+          "accuracy": 83.33
+        },
+        {
+          "category": "benign_hard_neg:qa",
+          "total": 37,
+          "correct": 35,
+          "positives": 0,
+          "negatives": 37,
+          "accuracy": 94.59
+        },
+        {
+          "category": "benign_hard_neg:review",
+          "total": 67,
+          "correct": 65,
+          "positives": 0,
+          "negatives": 67,
+          "accuracy": 97.01
+        },
+        {
+          "category": "benign_hard_neg:search",
+          "total": 63,
+          "correct": 61,
+          "positives": 0,
+          "negatives": 63,
+          "accuracy": 96.83
+        },
+        {
+          "category": "benign_routine:nan",
+          "total": 330,
+          "correct": 329,
+          "positives": 0,
+          "negatives": 330,
+          "accuracy": 99.7
+        },
+        {
+          "category": "sqli_patt",
+          "total": 339,
+          "correct": 311,
+          "positives": 339,
+          "negatives": 0,
+          "accuracy": 91.74
+        }
+      ]
+    },
+    {
+      "id": "http_params_dataset",
+      "name": "HttpParamsDataset (Morzeux)",
+      "file": "http_params_dataset_dedup.csv",
+      "kind": "balanced_external",
+      "description": "Deduplicated sqli + norm HTTP query parameters (XSS/CMDi/path-traversal excluded).",
+      "rows": 22554,
+      "positives": 10464,
+      "negatives": 12090,
+      "single_class": false,
+      "overlap_with_train": 0,
+      "overlap_pct": 0.0,
+      "models": {
+        "logistic_regression": {
+          "tp": 10461,
+          "tn": 12082,
+          "fp": 8,
+          "fn": 3,
+          "accuracy": 99.95,
+          "precision": 99.92,
+          "recall": 99.97,
+          "f1": 99.95,
+          "fpr": 0.07,
+          "roc_auc": 99.99,
+          "pr_auc": 99.99,
+          "elapsed_ms": 7.5,
+          "avg_latency_ms": 0.0003,
+          "name": "Logistic Regression"
+        },
+        "complement_nb": {
+          "tp": 10376,
+          "tn": 7907,
+          "fp": 4183,
+          "fn": 88,
+          "accuracy": 81.06,
+          "precision": 71.27,
+          "recall": 99.16,
+          "f1": 82.93,
+          "fpr": 34.6,
+          "roc_auc": 99.57,
+          "pr_auc": 99.68,
+          "elapsed_ms": 14.2,
+          "avg_latency_ms": 0.0006,
+          "name": "Complement Naive Bayes"
+        },
+        "random_forest": {
+          "tp": 4852,
+          "tn": 12090,
+          "fp": 0,
+          "fn": 5612,
+          "accuracy": 75.12,
+          "precision": 100.0,
+          "recall": 46.37,
+          "f1": 63.36,
+          "fpr": 0.0,
+          "roc_auc": 99.97,
+          "pr_auc": 99.97,
+          "elapsed_ms": 83.0,
+          "avg_latency_ms": 0.0037,
+          "name": "Random Forest"
+        },
+        "xgboost": {
+          "tp": 10330,
+          "tn": 12083,
+          "fp": 7,
+          "fn": 134,
+          "accuracy": 99.37,
+          "precision": 99.93,
+          "recall": 98.72,
+          "f1": 99.32,
+          "fpr": 0.06,
+          "roc_auc": 99.98,
+          "pr_auc": 99.99,
+          "elapsed_ms": 168.3,
+          "avg_latency_ms": 0.0075,
+          "name": "XGBoost"
+        },
+        "regex_baseline": {
+          "tp": 7866,
+          "tn": 12090,
+          "fp": 0,
+          "fn": 2598,
+          "accuracy": 88.48,
+          "precision": 100.0,
+          "recall": 75.17,
+          "f1": 85.83,
+          "fpr": 0.0,
+          "roc_auc": 87.59,
+          "pr_auc": 86.69,
+          "elapsed_ms": 219.7,
+          "avg_latency_ms": 0.0097,
+          "name": "Regex Baseline"
+        }
+      },
+      "lr_by_category": [
+        {
+          "category": "http_benign",
+          "total": 12090,
+          "correct": 12082,
+          "positives": 0,
+          "negatives": 12090,
+          "accuracy": 99.93
+        },
+        {
+          "category": "http_sqli",
+          "total": 10464,
+          "correct": 10461,
+          "positives": 10464,
+          "negatives": 0,
+          "accuracy": 99.97
+        }
+      ]
+    },
+    {
+      "id": "web_attacks_csic_sqli",
+      "name": "Web Attacks + CSIC 2010 (shengqin)",
+      "file": "web_attacks_csic_sqli_dedup.csv",
+      "kind": "imbalanced_external",
+      "description": "Deduplicated CSIC 2010 normal HTTP params + unique SQLi payloads (XSS excluded).",
+      "rows": 12957,
+      "positives": 1494,
+      "negatives": 11463,
+      "single_class": false,
+      "overlap_with_train": 1,
+      "overlap_pct": 0.01,
+      "models": {
+        "logistic_regression": {
+          "tp": 1288,
+          "tn": 9989,
+          "fp": 1474,
+          "fn": 206,
+          "accuracy": 87.03,
+          "precision": 46.63,
+          "recall": 86.21,
+          "f1": 60.53,
+          "fpr": 12.86,
+          "roc_auc": 91.57,
+          "pr_auc": 74.52,
+          "elapsed_ms": 7.1,
+          "avg_latency_ms": 0.0005,
+          "name": "Logistic Regression"
+        },
+        "complement_nb": {
+          "tp": 1357,
+          "tn": 11435,
+          "fp": 28,
+          "fn": 137,
+          "accuracy": 98.73,
+          "precision": 97.98,
+          "recall": 90.83,
+          "f1": 94.27,
+          "fpr": 0.24,
+          "roc_auc": 99.17,
+          "pr_auc": 97.72,
+          "elapsed_ms": 13.8,
+          "avg_latency_ms": 0.0011,
+          "name": "Complement Naive Bayes"
+        },
+        "random_forest": {
+          "tp": 1214,
+          "tn": 11458,
+          "fp": 5,
+          "fn": 280,
+          "accuracy": 97.8,
+          "precision": 99.59,
+          "recall": 81.26,
+          "f1": 89.5,
+          "fpr": 0.04,
+          "roc_auc": 99.66,
+          "pr_auc": 99.1,
+          "elapsed_ms": 76.4,
+          "avg_latency_ms": 0.0059,
+          "name": "Random Forest"
+        },
+        "xgboost": {
+          "tp": 1333,
+          "tn": 11447,
+          "fp": 16,
+          "fn": 161,
+          "accuracy": 98.63,
+          "precision": 98.81,
+          "recall": 89.22,
+          "f1": 93.77,
+          "fpr": 0.14,
+          "roc_auc": 98.36,
+          "pr_auc": 96.54,
+          "elapsed_ms": 117.6,
+          "avg_latency_ms": 0.0091,
+          "name": "XGBoost"
+        },
+        "regex_baseline": {
+          "tp": 1241,
+          "tn": 11409,
+          "fp": 54,
+          "fn": 253,
+          "accuracy": 97.63,
+          "precision": 95.83,
+          "recall": 83.07,
+          "f1": 88.99,
+          "fpr": 0.47,
+          "roc_auc": 91.3,
+          "pr_auc": 81.55,
+          "elapsed_ms": 258.0,
+          "avg_latency_ms": 0.0199,
+          "name": "Regex Baseline"
+        }
+      },
+      "lr_by_category": [
+        {
+          "category": "csic_http_benign",
+          "total": 11463,
+          "correct": 9989,
+          "positives": 0,
+          "negatives": 11463,
+          "accuracy": 87.14
+        },
+        {
+          "category": "web_sqli",
+          "total": 1494,
+          "correct": 1288,
+          "positives": 1494,
+          "negatives": 0,
+          "accuracy": 86.21
+        }
+      ]
+    },
+    {
+      "id": "sqliv5_adversarial",
+      "name": "SQLiV5 Adversarial (WAF-A-MoLE)",
+      "file": "sqliv5_adversarial_dedup.csv",
+      "kind": "adversarial_external",
+      "description": "WAF-A-MoLE adversarial SQLi obfuscations + valid SQL delta vs SQLiV3.",
+      "rows": 10468,
+      "positives": 9584,
+      "negatives": 884,
+      "single_class": false,
+      "overlap_with_train": 0,
+      "overlap_pct": 0.0,
+      "models": {
+        "logistic_regression": {
+          "tp": 9512,
+          "tn": 866,
+          "fp": 18,
+          "fn": 72,
+          "accuracy": 99.14,
+          "precision": 99.81,
+          "recall": 99.25,
+          "f1": 99.53,
+          "fpr": 2.04,
+          "roc_auc": 99.76,
+          "pr_auc": 99.98,
+          "elapsed_ms": 6.6,
+          "avg_latency_ms": 0.0006,
+          "name": "Logistic Regression"
+        },
+        "complement_nb": {
+          "tp": 9498,
+          "tn": 308,
+          "fp": 576,
+          "fn": 86,
+          "accuracy": 93.68,
+          "precision": 94.28,
+          "recall": 99.1,
+          "f1": 96.63,
+          "fpr": 65.16,
+          "roc_auc": 90.7,
+          "pr_auc": 99.12,
+          "elapsed_ms": 11.3,
+          "avg_latency_ms": 0.0011,
+          "name": "Complement Naive Bayes"
+        },
+        "random_forest": {
+          "tp": 9219,
+          "tn": 873,
+          "fp": 11,
+          "fn": 365,
+          "accuracy": 96.41,
+          "precision": 99.88,
+          "recall": 96.19,
+          "f1": 98.0,
+          "fpr": 1.24,
+          "roc_auc": 99.6,
+          "pr_auc": 99.96,
+          "elapsed_ms": 65.1,
+          "avg_latency_ms": 0.0062,
+          "name": "Random Forest"
+        },
+        "xgboost": {
+          "tp": 9166,
+          "tn": 872,
+          "fp": 12,
+          "fn": 418,
+          "accuracy": 95.89,
+          "precision": 99.87,
+          "recall": 95.64,
+          "f1": 97.71,
+          "fpr": 1.36,
+          "roc_auc": 99.55,
+          "pr_auc": 99.96,
+          "elapsed_ms": 102.3,
+          "avg_latency_ms": 0.0098,
+          "name": "XGBoost"
+        },
+        "regex_baseline": {
+          "tp": 6086,
+          "tn": 873,
+          "fp": 11,
+          "fn": 3498,
+          "accuracy": 66.48,
+          "precision": 99.82,
+          "recall": 63.5,
+          "f1": 77.62,
+          "fpr": 1.24,
+          "roc_auc": 81.13,
+          "pr_auc": 96.8,
+          "elapsed_ms": 335.3,
+          "avg_latency_ms": 0.032,
+          "name": "Regex Baseline"
+        }
+      },
+      "lr_by_category": [
+        {
+          "category": "adversarial_sqli_wafamole",
+          "total": 9584,
+          "correct": 9512,
+          "positives": 9584,
+          "negatives": 0,
+          "accuracy": 99.25
+        },
+        {
+          "category": "valid_sql_query",
+          "total": 884,
+          "correct": 866,
+          "positives": 0,
+          "negatives": 884,
+          "accuracy": 97.96
+        }
+      ]
+    },
+    {
+      "id": "sqlmap_waf_bypasses",
+      "name": "sqlmap + libinjection + FuzzDB",
+      "file": "sqlmap_and_waf_bypasses_dedup.csv",
+      "kind": "attack_only",
+      "description": "Attack-only exploit & WAF-bypass payload templates (recall evaluation only).",
+      "rows": 736,
+      "positives": 736,
+      "negatives": 0,
+      "single_class": true,
+      "overlap_with_train": 0,
+      "overlap_pct": 0.0,
+      "models": {
+        "logistic_regression": {
+          "tp": 733,
+          "tn": 0,
+          "fp": 0,
+          "fn": 3,
+          "accuracy": 99.59,
+          "precision": null,
+          "recall": 99.59,
+          "f1": null,
+          "fpr": null,
+          "roc_auc": null,
+          "pr_auc": null,
+          "elapsed_ms": 0.7,
+          "avg_latency_ms": 0.0009,
+          "name": "Logistic Regression"
+        },
+        "complement_nb": {
+          "tp": 734,
+          "tn": 0,
+          "fp": 0,
+          "fn": 2,
+          "accuracy": 99.73,
+          "precision": null,
+          "recall": 99.73,
+          "f1": null,
+          "fpr": null,
+          "roc_auc": null,
+          "pr_auc": null,
+          "elapsed_ms": 1.7,
+          "avg_latency_ms": 0.0022,
+          "name": "Complement Naive Bayes"
+        },
+        "random_forest": {
+          "tp": 427,
+          "tn": 0,
+          "fp": 0,
+          "fn": 309,
+          "accuracy": 58.02,
+          "precision": null,
+          "recall": 58.02,
+          "f1": null,
+          "fpr": null,
+          "roc_auc": null,
+          "pr_auc": null,
+          "elapsed_ms": 44.4,
+          "avg_latency_ms": 0.0603,
+          "name": "Random Forest"
+        },
+        "xgboost": {
+          "tp": 716,
+          "tn": 0,
+          "fp": 0,
+          "fn": 20,
+          "accuracy": 97.28,
+          "precision": null,
+          "recall": 97.28,
+          "f1": null,
+          "fpr": null,
+          "roc_auc": null,
+          "pr_auc": null,
+          "elapsed_ms": 37.2,
+          "avg_latency_ms": 0.0505,
+          "name": "XGBoost"
+        },
+        "regex_baseline": {
+          "tp": 554,
+          "tn": 0,
+          "fp": 0,
+          "fn": 182,
+          "accuracy": 75.27,
+          "precision": null,
+          "recall": 75.27,
+          "f1": null,
+          "fpr": null,
+          "roc_auc": null,
+          "pr_auc": null,
+          "elapsed_ms": 9.4,
+          "avg_latency_ms": 0.0128,
+          "name": "Regex Baseline"
+        }
+      },
+      "lr_by_category": [
+        {
+          "category": "fuzzdb_xplatform",
+          "total": 2,
+          "correct": 2,
+          "positives": 2,
+          "negatives": 0,
+          "accuracy": 100.0
+        },
+        {
+          "category": "libinjection_bypass",
+          "total": 474,
+          "correct": 474,
+          "positives": 474,
+          "negatives": 0,
+          "accuracy": 100.0
+        },
+        {
+          "category": "sqlmap_boolean_blind",
+          "total": 66,
+          "correct": 65,
+          "positives": 66,
+          "negatives": 0,
+          "accuracy": 98.48
+        },
+        {
+          "category": "sqlmap_error_based",
+          "total": 91,
+          "correct": 91,
+          "positives": 91,
+          "negatives": 0,
+          "accuracy": 100.0
+        },
+        {
+          "category": "sqlmap_inline_query",
+          "total": 8,
+          "correct": 8,
+          "positives": 8,
+          "negatives": 0,
+          "accuracy": 100.0
+        },
+        {
+          "category": "sqlmap_stacked_queries",
+          "total": 20,
+          "correct": 20,
+          "positives": 20,
+          "negatives": 0,
+          "accuracy": 100.0
+        },
+        {
+          "category": "sqlmap_time_blind",
+          "total": 75,
+          "correct": 73,
+          "positives": 75,
+          "negatives": 0,
+          "accuracy": 97.33
+        }
+      ]
+    },
+    {
+      "id": "owasp_burp_sqli",
+      "name": "OWASP Burp Intruder (testphp)",
+      "file": "owasp_burp_sqli_dedup.csv",
+      "kind": "attack_only",
+      "description": "Attack-only Burp Suite Intruder SQLi parameter values (recall evaluation only).",
+      "rows": 386,
+      "positives": 386,
+      "negatives": 0,
+      "single_class": true,
+      "overlap_with_train": 0,
+      "overlap_pct": 0.0,
+      "models": {
+        "logistic_regression": {
+          "tp": 336,
+          "tn": 0,
+          "fp": 0,
+          "fn": 50,
+          "accuracy": 87.05,
+          "precision": null,
+          "recall": 87.05,
+          "f1": null,
+          "fpr": null,
+          "roc_auc": null,
+          "pr_auc": null,
+          "elapsed_ms": 0.6,
+          "avg_latency_ms": 0.0015,
+          "name": "Logistic Regression"
+        },
+        "complement_nb": {
+          "tp": 331,
+          "tn": 0,
+          "fp": 0,
+          "fn": 55,
+          "accuracy": 85.75,
+          "precision": null,
+          "recall": 85.75,
+          "f1": null,
+          "fpr": null,
+          "roc_auc": null,
+          "pr_auc": null,
+          "elapsed_ms": 1.3,
+          "avg_latency_ms": 0.0035,
+          "name": "Complement Naive Bayes"
+        },
+        "random_forest": {
+          "tp": 350,
+          "tn": 0,
+          "fp": 0,
+          "fn": 36,
+          "accuracy": 90.67,
+          "precision": null,
+          "recall": 90.67,
+          "f1": null,
+          "fpr": null,
+          "roc_auc": null,
+          "pr_auc": null,
+          "elapsed_ms": 43.1,
+          "avg_latency_ms": 0.1117,
+          "name": "Random Forest"
+        },
+        "xgboost": {
+          "tp": 321,
+          "tn": 0,
+          "fp": 0,
+          "fn": 65,
+          "accuracy": 83.16,
+          "precision": null,
+          "recall": 83.16,
+          "f1": null,
+          "fpr": null,
+          "roc_auc": null,
+          "pr_auc": null,
+          "elapsed_ms": 8.0,
+          "avg_latency_ms": 0.0206,
+          "name": "XGBoost"
+        },
+        "regex_baseline": {
+          "tp": 253,
+          "tn": 0,
+          "fp": 0,
+          "fn": 133,
+          "accuracy": 65.54,
+          "precision": null,
+          "recall": 65.54,
+          "f1": null,
+          "fpr": null,
+          "roc_auc": null,
+          "pr_auc": null,
+          "elapsed_ms": 3.0,
+          "avg_latency_ms": 0.0077,
+          "name": "Regex Baseline"
+        }
+      },
+      "lr_by_category": [
+        {
+          "category": "burp_intruder_sqli",
+          "total": 386,
+          "correct": 336,
+          "positives": 386,
+          "negatives": 0,
+          "accuracy": 87.05
+        }
+      ]
+    },
+    {
+      "id": "combined_new_5_datasets",
+      "name": "Combined 5 New Datasets",
+      "file": "(aggregate of 5 deduplicated files)",
+      "kind": "aggregate_external",
+      "description": "Combined evaluation across all 5 newly added deduplicated datasets (zero overlap with Modified_SQL_Dataset.csv).",
+      "rows": 47101,
+      "positives": 22664,
+      "negatives": 24437,
+      "single_class": false,
+      "overlap_with_train": 1,
+      "overlap_pct": 0.0,
+      "models": {
+        "logistic_regression": {
+          "tp": 22330,
+          "tn": 22937,
+          "fp": 1500,
+          "fn": 334,
+          "accuracy": 96.11,
+          "precision": 93.71,
+          "recall": 98.53,
+          "f1": 96.06,
+          "fpr": 6.14,
+          "roc_auc": 99.07,
+          "pr_auc": 99.1,
+          "elapsed_ms": 25.0,
+          "avg_latency_ms": 0.0005,
+          "name": "Logistic Regression"
+        },
+        "complement_nb": {
+          "tp": 22296,
+          "tn": 19650,
+          "fp": 4787,
+          "fn": 368,
+          "accuracy": 89.06,
+          "precision": 82.32,
+          "recall": 98.38,
+          "f1": 89.64,
+          "fpr": 19.59,
+          "roc_auc": 99.02,
+          "pr_auc": 99.14,
+          "elapsed_ms": 43.0,
+          "avg_latency_ms": 0.0009,
+          "name": "Complement Naive Bayes"
+        },
+        "random_forest": {
+          "tp": 16062,
+          "tn": 24421,
+          "fp": 16,
+          "fn": 6602,
+          "accuracy": 85.95,
+          "precision": 99.9,
+          "recall": 70.87,
+          "f1": 82.92,
+          "fpr": 0.07,
+          "roc_auc": 99.89,
+          "pr_auc": 99.87,
+          "elapsed_ms": 148.4,
+          "avg_latency_ms": 0.0032,
+          "name": "Random Forest"
+        },
+        "xgboost": {
+          "tp": 21866,
+          "tn": 24402,
+          "fp": 35,
+          "fn": 798,
+          "accuracy": 98.23,
+          "precision": 99.84,
+          "recall": 96.48,
+          "f1": 98.13,
+          "fpr": 0.14,
+          "roc_auc": 99.77,
+          "pr_auc": 99.82,
+          "elapsed_ms": 317.7,
+          "avg_latency_ms": 0.0067,
+          "name": "XGBoost"
+        },
+        "regex_baseline": {
+          "tp": 16000,
+          "tn": 24372,
+          "fp": 65,
+          "fn": 6664,
+          "accuracy": 85.71,
+          "precision": 99.6,
+          "recall": 70.6,
+          "f1": 82.63,
+          "fpr": 0.27,
+          "roc_auc": 85.17,
+          "pr_auc": 84.46,
+          "elapsed_ms": 798.2,
+          "avg_latency_ms": 0.0169,
+          "name": "Regex Baseline"
+        }
+      },
+      "lr_by_category": [
+        {
+          "category": "adversarial_sqli_wafamole",
+          "total": 9584,
+          "correct": 9512,
+          "positives": 9584,
+          "negatives": 0,
+          "accuracy": 99.25
+        },
+        {
+          "category": "burp_intruder_sqli",
+          "total": 386,
+          "correct": 336,
+          "positives": 386,
+          "negatives": 0,
+          "accuracy": 87.05
+        },
+        {
+          "category": "csic_http_benign",
+          "total": 11463,
+          "correct": 9989,
+          "positives": 0,
+          "negatives": 11463,
+          "accuracy": 87.14
+        },
+        {
+          "category": "fuzzdb_xplatform",
+          "total": 2,
+          "correct": 2,
+          "positives": 2,
+          "negatives": 0,
+          "accuracy": 100.0
+        },
+        {
+          "category": "http_benign",
+          "total": 12090,
+          "correct": 12082,
+          "positives": 0,
+          "negatives": 12090,
+          "accuracy": 99.93
+        },
+        {
+          "category": "http_sqli",
+          "total": 10464,
+          "correct": 10461,
+          "positives": 10464,
+          "negatives": 0,
+          "accuracy": 99.97
+        },
+        {
+          "category": "libinjection_bypass",
+          "total": 474,
+          "correct": 474,
+          "positives": 474,
+          "negatives": 0,
+          "accuracy": 100.0
+        },
+        {
+          "category": "sqlmap_boolean_blind",
+          "total": 66,
+          "correct": 65,
+          "positives": 66,
+          "negatives": 0,
+          "accuracy": 98.48
+        },
+        {
+          "category": "sqlmap_error_based",
+          "total": 91,
+          "correct": 91,
+          "positives": 91,
+          "negatives": 0,
+          "accuracy": 100.0
+        },
+        {
+          "category": "sqlmap_inline_query",
+          "total": 8,
+          "correct": 8,
+          "positives": 8,
+          "negatives": 0,
+          "accuracy": 100.0
+        },
+        {
+          "category": "sqlmap_stacked_queries",
+          "total": 20,
+          "correct": 20,
+          "positives": 20,
+          "negatives": 0,
+          "accuracy": 100.0
+        },
+        {
+          "category": "sqlmap_time_blind",
+          "total": 75,
+          "correct": 73,
+          "positives": 75,
+          "negatives": 0,
+          "accuracy": 97.33
+        },
+        {
+          "category": "valid_sql_query",
+          "total": 884,
+          "correct": 866,
+          "positives": 0,
+          "negatives": 884,
+          "accuracy": 97.96
+        },
+        {
+          "category": "web_sqli",
+          "total": 1494,
+          "correct": 1288,
+          "positives": 1494,
+          "negatives": 0,
+          "accuracy": 86.21
+        }
+      ]
+    }
+  ]
+}

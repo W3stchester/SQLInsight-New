@@ -977,6 +977,129 @@ class TestFastApiEndpoints(unittest.TestCase):
             db.commit()
             db.close()
 
+    def test_custom_training_lifecycle_cancel_and_reset(self) -> None:
+        import time
+        from backend.custom_training import ensure_default_backup, sanitize_display_filename, sanitize_profile_name
+
+        # Filename & profile name sanitization
+        self.assertEqual(sanitize_display_filename("../../evil/dir/my<data>.csv"), "my_data_.csv")
+        self.assertEqual(sanitize_display_filename("clean_sql_dataset"), "clean_sql_dataset.csv")
+        self.assertEqual(sanitize_profile_name("  My\nCustom   Run  "), "My Custom Run")
+        self.assertEqual(sanitize_profile_name("", fallback="clean_sql_dataset.csv"), "clean_sql_dataset")
+
+        ensure_default_backup()
+        orig_status = self.client.get("/api/model/custom-train/status").json()
+        self.assertEqual(orig_status["active_profile_id"], "default")
+        self.assertFalse(orig_status["is_custom"])
+        self.assertTrue(any(p["id"] == "default" and p["is_default"] for p in orig_status["profiles"]))
+
+        # Default profile cannot be renamed or deleted
+        self.assertEqual(self.client.put("/api/model/profiles/default", json={"name": "Nope"}).status_code, 400)
+        self.assertEqual(self.client.delete("/api/model/profiles/default").status_code, 400)
+
+        # Reject empty upload and invalid profile IDs
+        empty_res = self.client.post("/api/model/custom-train?filename=empty.csv", content=b"")
+        self.assertEqual(empty_res.status_code, 400)
+        self.assertEqual(self.client.post("/api/model/profiles/invalid-id-123/activate").status_code, 404)
+        self.assertIn(self.client.post("/api/model/profiles/..%2Fetc/activate").status_code, (404, 405))
+
+        # Build a tiny realistic dataset with duplicates, a label conflict, and blank/invalid rows
+        rows = ["query,label"]
+        for i in range(30):
+            rows.append(f"\"admin_{i}' OR {i}={i}--\",1")
+            rows.append(f"\"normal search product item {i}\",0")
+        rows.append("\"admin_0' OR 0=0--\",1")  # duplicate
+        rows.append("\"conflict_query_row\",1")  # conflict (label 1)
+        rows.append("\"conflict_query_row\",0")  # conflict (label 0)
+        rows.append(",1")                        # blank query (skipped)
+        rows.append("\"bad_label_row\",maybe")   # invalid label (skipped)
+        csv_bytes = ("\n".join(rows) + "\n").encode("utf-8")
+
+        saved_id: str | None = None
+        try:
+            start_res = self.client.post(
+                "/api/model/custom-train?filename=tiny_custom.csv&name=Clean+Alpha",
+                content=csv_bytes,
+                headers={"Content-Type": "text/csv"},
+            )
+            self.assertEqual(start_res.status_code, 202)
+            self.assertEqual(start_res.json()["status"], "running")
+
+            deadline = time.time() + 90
+            st = start_res.json()
+            while st["status"] == "running" and time.time() < deadline:
+                time.sleep(0.5)
+                st = self.client.get("/api/model/custom-train/status").json()
+
+            self.assertEqual(st["status"], "completed", f"Expected completed, got {st}")
+            self.assertEqual(st["pct"], 100)
+            self.assertTrue(st["is_custom"])
+            saved_id = st["saved_profile_id"]
+            self.assertIsNotNone(saved_id)
+            self.assertEqual(st["active_profile_id"], saved_id)
+            self.assertEqual(st["active_profile_name"], "Clean Alpha")
+            self.assertEqual(st["active_dataset"], "tiny_custom.csv")
+            self.assertEqual(st["stats"]["unique_rows"], 60)
+            self.assertEqual(st["stats"]["duplicates_removed"], 2)
+            self.assertEqual(st["stats"]["label_conflicts_dropped"], 1)
+            self.assertEqual(st["stats"]["skipped_rows"], 2)
+
+            # Verify /api/model and external benchmark matrix updated
+            m_body = self.client.get("/api/model").json()
+            self.assertTrue(m_body["dataset"]["is_custom"])
+            self.assertEqual(m_body["dataset"]["file"], "tiny_custom.csv")
+            self.assertEqual(m_body["dataset"]["leakage_overlap"], 0)
+            self.assertEqual(len(m_body["comparison"]), 5)
+            ext_body = self.client.get("/api/model/external-benchmarks/results").json()
+            self.assertEqual(ext_body["train_dataset"], "tiny_custom.csv")
+
+            # Rename saved profile
+            ren_res = self.client.put(f"/api/model/profiles/{saved_id}", json={"name": "Clean Alpha v2"})
+            self.assertEqual(ren_res.status_code, 200)
+            self.assertEqual(ren_res.json()["active_profile_name"], "Clean Alpha v2")
+
+            # Switch to Default profile via picker endpoint
+            sw_def = self.client.post("/api/model/profiles/default/activate")
+            self.assertEqual(sw_def.status_code, 200)
+            self.assertEqual(sw_def.json()["active_profile_id"], "default")
+            self.assertFalse(sw_def.json()["is_custom"])
+            restored = self.client.get("/api/model").json()
+            self.assertEqual(restored["dataset"]["file"], "Modified_SQL_Dataset.csv")
+            self.assertEqual(len(restored["figures"]), 6)
+
+            # Switch back to saved custom profile
+            sw_cust = self.client.post(f"/api/model/profiles/{saved_id}/activate")
+            self.assertEqual(sw_cust.status_code, 200)
+            self.assertEqual(sw_cust.json()["active_profile_id"], saved_id)
+            self.assertTrue(sw_cust.json()["is_custom"])
+            self.assertEqual(self.client.get("/api/model").json()["dataset"]["file"], "tiny_custom.csv")
+
+            # Cancel mid-run leaves active custom profile intact
+            cancel_start = self.client.post(
+                "/api/model/custom-train?filename=should_cancel.csv&name=Cancelled+Run",
+                content=csv_bytes,
+                headers={"Content-Type": "text/csv"},
+            )
+            self.assertEqual(cancel_start.status_code, 202)
+            cancel_res = self.client.post("/api/model/custom-train/cancel")
+            self.assertEqual(cancel_res.status_code, 200)
+            self.assertEqual(cancel_res.json()["status"], "cancelled")
+            self.assertEqual(cancel_res.json()["active_profile_id"], saved_id)
+
+            # Deleting active custom profile auto-switches back to Default
+            del_res = self.client.delete(f"/api/model/profiles/{saved_id}")
+            self.assertEqual(del_res.status_code, 200)
+            self.assertEqual(del_res.json()["active_profile_id"], "default")
+            self.assertFalse(del_res.json()["is_custom"])
+            self.assertFalse(any(p["id"] == saved_id for p in del_res.json()["profiles"]))
+            saved_id = None
+        finally:
+            self.client.post("/api/model/custom-train/cancel")
+            if saved_id:
+                self.client.delete(f"/api/model/profiles/{saved_id}")
+            self.client.post("/api/model/profiles/default/activate")
+
 
 if __name__ == "__main__":
     unittest.main()
+

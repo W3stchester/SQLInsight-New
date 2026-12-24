@@ -28,10 +28,12 @@ export default function ExternalDatasetPanel({
   modelId,
   threshold,
   modelChoices,
+  refreshKey = 0,
 }: {
   modelId: string
   threshold: number
   modelChoices: Array<{ id: string; name: string }>
+  refreshKey?: number
 }) {
   const { timeZone } = useTimeZone()
   const fileRef = useRef<HTMLInputElement | null>(null)
@@ -72,7 +74,7 @@ export default function ExternalDatasetPanel({
       abortRef.current?.abort()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [refreshKey])
 
   const selectedBenchmark = benchmarks.find((b) => b.id === selectedBenchmarkId) ?? benchmarks[0] ?? null
 
@@ -358,7 +360,8 @@ export default function ExternalDatasetPanel({
               </span>
             </div>
             <p className="mt-0.5 text-[12px] text-[#8b95a7]">
-              Shows <strong className="text-[#cbd5e1]">F1</strong> (FPR underneath) for two-class datasets and <strong className="text-[#cbd5e1]">Recall</strong> for attack-only suites. All 5 added datasets have <strong className="text-[#6ee7b7]">0.00%</strong> normalized overlap with training data.
+              Shows <strong className="text-[#cbd5e1]">F1</strong> (FPR underneath) for two-class datasets and <strong className="text-[#cbd5e1]">Recall</strong> for attack-only suites. Overlap measured against{' '}
+              <code className="font-mono text-[#cbd5e1]">{matrix.train_dataset ?? 'Modified_SQL_Dataset.csv'}</code>.
             </p>
           </div>
           <div className="scroll-thin overflow-x-auto">

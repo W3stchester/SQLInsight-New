@@ -3,6 +3,7 @@ import { compactNumber } from '../lib/format'
 import type { DetectionSettings, ModelResponse } from '../types'
 import { Skeleton } from './ui'
 import { ComparisonTable, RocPrCurves, ThresholdTuningPanel } from './model/EvaluationCharts'
+import CustomTrainingPanel from './model/CustomTrainingPanel'
 import ExternalDatasetPanel from './model/ExternalDatasetPanel'
 import LeakageAndGroupPanels from './model/LeakageAndGroupPanels'
 import ModelConfigCard from './model/ModelConfigCard'
@@ -19,10 +20,14 @@ const SUB_TABS: Array<{ id: ModelLabTab; label: string }> = [
 
 export default function ModelPerformance({
   model,
+  modelVersion = 0,
+  onModelChanged,
   detectionSettings = null,
   onDetectionSettingsChange,
 }: {
   model: ModelResponse | null
+  modelVersion?: number
+  onModelChanged?: () => void
   detectionSettings?: DetectionSettings | null
   onDetectionSettingsChange?: (next: DetectionSettings) => void
 }) {
@@ -69,6 +74,12 @@ export default function ModelPerformance({
         onDetectionSettingsChange={onDetectionSettingsChange}
       />
 
+      <CustomTrainingPanel
+        activeDatasetFile={dataset?.file}
+        isCustomDataset={dataset?.is_custom}
+        onModelChanged={onModelChanged}
+      />
+
       {/* Clean segmented sub-tab navigation */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[rgba(148,163,184,0.12)] pb-3">
         <div
@@ -109,10 +120,15 @@ export default function ModelPerformance({
       {/* Unified Train / Test Provenance Strip (consistent across Overview, Curves & Threshold, Validation & Audits) */}
       {subTab !== 'external' && dataset && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] leading-relaxed text-[#8b95a7]">
-          <span>
-            <strong className="font-medium text-[#cbd5e1]">Dataset:</strong>{' '}
-            <code className="font-mono text-[#e2e8f0]">{dataset.file}</code>{' '}
-            <span className="font-mono tabular-nums text-[#94a3b8]">(80% Train / 20% Test)</span>
+          <span className="inline-flex flex-wrap items-baseline gap-1.5">
+            <strong className="font-medium text-[#cbd5e1]">Dataset:</strong>
+            <code className="font-mono text-[#e2e8f0]">{dataset.file}</code>
+            <span aria-hidden="true" className="text-[#475569]">·</span>
+            <span className={dataset.is_custom ? 'font-medium text-[#7dd3fc]' : 'text-[#6ee7b7]'}>
+              {dataset.is_custom ? 'Custom' : 'Default'}
+            </span>
+            <span aria-hidden="true" className="text-[#475569]">·</span>
+            <span className="font-mono tabular-nums text-[#94a3b8]">80% Train / 20% Test</span>
           </span>
           <span aria-hidden="true" className="text-[#475569]">·</span>
           <span>
@@ -224,6 +240,7 @@ export default function ModelPerformance({
               modelId={defaultModelId}
               threshold={defaultThreshold}
               modelChoices={modelChoices}
+              refreshKey={modelVersion}
             />
           )}
         </div>

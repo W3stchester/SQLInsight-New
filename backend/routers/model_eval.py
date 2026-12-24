@@ -108,10 +108,29 @@ _BENCHMARKS_META_CACHE: list[dict[str, Any]] | None = None
 router = APIRouter(prefix="/api/model", tags=["model-eval"])
 
 
+TRAIN_NORM_ARTIFACT_PATH = ROOT_DIR / "ml" / "artifacts" / "train_norm.joblib"
+
+
+def clear_eval_caches() -> None:
+    """Invalidate cached training-set overlap and external benchmark metadata."""
+    global _TRAIN_NORM_CACHE, _BENCHMARKS_META_CACHE
+    _TRAIN_NORM_CACHE = None
+    _BENCHMARKS_META_CACHE = None
+
+
 def _get_train_norm_set() -> set[str]:
     global _TRAIN_NORM_CACHE
     if _TRAIN_NORM_CACHE is not None:
         return _TRAIN_NORM_CACHE
+    if TRAIN_NORM_ARTIFACT_PATH.exists():
+        try:
+            import joblib
+            loaded = joblib.load(TRAIN_NORM_ARTIFACT_PATH)
+            if isinstance(loaded, set):
+                _TRAIN_NORM_CACHE = loaded
+                return _TRAIN_NORM_CACHE
+        except Exception:
+            pass
     if not TRAIN_DATA_PATH.exists():
         _TRAIN_NORM_CACHE = set()
         return _TRAIN_NORM_CACHE

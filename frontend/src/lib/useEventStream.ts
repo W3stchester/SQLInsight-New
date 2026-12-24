@@ -12,15 +12,18 @@ export interface EventStreamState {
  */
 export function useEventStream(
   onUpdate: () => void,
-  { url = '/api/events/stream', debounceMs = 120, enabled = true }: {
+  { url = '/api/events/stream', debounceMs = 120, enabled = true, onModelUpdate }: {
     url?: string
     debounceMs?: number
     enabled?: boolean
+    onModelUpdate?: () => void
   } = {},
 ): EventStreamState {
   const [connected, setConnected] = useState(false)
   const onUpdateRef = useRef(onUpdate)
   onUpdateRef.current = onUpdate
+  const onModelUpdateRef = useRef(onModelUpdate)
+  onModelUpdateRef.current = onModelUpdate
 
   useEffect(() => {
     if (!enabled || typeof EventSource === 'undefined') {
@@ -53,6 +56,10 @@ export function useEventStream(
       scheduleUpdate()
     })
 
+    source.addEventListener('model', () => {
+      onModelUpdateRef.current?.()
+    })
+
     source.onerror = () => {
       setConnected(false)
     }
@@ -68,3 +75,4 @@ export function useEventStream(
 
   return { connected }
 }
+

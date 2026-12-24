@@ -173,35 +173,50 @@ def _evaluate_frame(bundle: dict, train_norm: set[str], spec: dict, df: pd.DataF
     }
 
 
-def main() -> None:
-    bundle = _load_bundle()
-    train_df = pd.read_csv(TRAIN_PATH, usecols=[0], encoding="utf-8", encoding_errors="replace")
-    train_norm = {normalize_query(str(v)) for v in train_df.iloc[:, 0].dropna().tolist()}
+def evaluate_external_benchmarks(
+    bundle: dict | None = None,
+    train_norm: set[str] | None = None,
+    *,
+    dataset_label: str = "Modified_SQL_Dataset.csv",
+    on_progress=None,
+) -> dict:
+    """Evaluate all 5 models across every bundled external dataset in data/."""
+    active_bundle = bundle if bundle is not None else _load_bundle()
+    if train_norm is None:
+        train_df = pd.read_csv(TRAIN_PATH, usecols=[0], encoding="utf-8", encoding_errors="replace")
+        active_train_norm = {normalize_query(str(v)) for v in train_df.iloc[:, 0].dropna().tolist()}
+    else:
+        active_train_norm = train_norm
 
+    available = [(spec, DATA_DIR / spec["file"]) for spec in DATASET_SPECS if (DATA_DIR / spec["file"]).exists()]
     results = []
     new_frames = []
-    for spec in DATASET_SPECS:
-        path = DATA_DIR / spec["file"]
-        if not path.exists():
-            print(f"SKIP missing {path}")
-            continue
+    total_steps = len(available) + (1 if any(s["id"] != "webinject2026_sqli" for s, _ in available) else 0)
+    done_steps = 0
+
+    for spec, path in available:
         df = pd.read_csv(path, encoding="utf-8", encoding_errors="replace")
-        print(f"Evaluating {spec['id']} ({len(df):,} rows)...")
-        res = _evaluate_frame(bundle, train_norm, spec, df)
+        if on_progress:
+            on_progress(done_steps, max(1, total_steps), f"External benchmark: {spec['name']} ({len(df):,} rows)")
+        else:
+            print(f"Evaluating {spec['id']} ({len(df):,} rows)...")
+        res = _evaluate_frame(active_bundle, active_train_norm, spec, df)
         results.append(res)
         if spec["id"] != "webinject2026_sqli":
             new_frames.append(df[["query", "label", "category"]].copy())
+        done_steps += 1
 
-        for m_id, _ in MODEL_META:
-            m = res["models"][m_id]
-            if res["single_class"]:
-                print(f"  {m_id:24s} | Recall={m['recall']:6.2f}% | TP={m['tp']:>5} FN={m['fn']:>5} | {m['elapsed_ms']:>7.1f} ms")
-            else:
-                print(
-                    f"  {m_id:24s} | Acc={m['accuracy']:6.2f}% P={m['precision']:6.2f}% "
-                    f"R={m['recall']:6.2f}% F1={m['f1']:6.2f}% FPR={m['fpr']:6.2f}% AUC={m['roc_auc']:6.2f}% "
-                    f"| TP={m['tp']:>5} TN={m['tn']:>5} FP={m['fp']:>5} FN={m['fn']:>5}"
-                )
+        if not on_progress:
+            for m_id, _ in MODEL_META:
+                m = res["models"][m_id]
+                if res["single_class"]:
+                    print(f"  {m_id:24s} | Recall={m['recall']:6.2f}% | TP={m['tp']:>5} FN={m['fn']:>5} | {m['elapsed_ms']:>7.1f} ms")
+                else:
+                    print(
+                        f"  {m_id:24s} | Acc={m['accuracy']:6.2f}% P={m['precision']:6.2f}% "
+                        f"R={m['recall']:6.2f}% F1={m['f1']:6.2f}% FPR={m['fpr']:6.2f}% AUC={m['roc_auc']:6.2f}% "
+                        f"| TP={m['tp']:>5} TN={m['tn']:>5} FP={m['fp']:>5} FN={m['fn']:>5}"
+                    )
 
     if new_frames:
         comb_df = pd.concat(new_frames, ignore_index=True)
@@ -210,25 +225,35 @@ def main() -> None:
             "name": "Combined 5 New Datasets",
             "file": "(aggregate of 5 deduplicated files)",
             "kind": "aggregate_external",
-            "description": "Combined evaluation across all 5 newly added deduplicated datasets (zero overlap with Modified_SQL_Dataset.csv).",
+            "description": f"Combined evaluation across all 5 newly added deduplicated datasets (overlap measured against {dataset_label}).",
         }
-        print(f"\nEvaluating {comb_spec['id']} ({len(comb_df):,} rows)...")
-        comb_res = _evaluate_frame(bundle, train_norm, comb_spec, comb_df)
+        if on_progress:
+            on_progress(done_steps, max(1, total_steps), f"External benchmark: {comb_spec['name']} ({len(comb_df):,} rows)")
+        else:
+            print(f"\nEvaluating {comb_spec['id']} ({len(comb_df):,} rows)...")
+        comb_res = _evaluate_frame(active_bundle, active_train_norm, comb_spec, comb_df)
         results.append(comb_res)
-        for m_id, _ in MODEL_META:
-            m = comb_res["models"][m_id]
-            print(
-                f"  {m_id:24s} | Acc={m['accuracy']:6.2f}% P={m['precision']:6.2f}% "
-                f"R={m['recall']:6.2f}% F1={m['f1']:6.2f}% FPR={m['fpr']:6.2f}% AUC={m['roc_auc']:6.2f}% "
-                f"| TP={m['tp']:>5} TN={m['tn']:>5} FP={m['fp']:>5} FN={m['fn']:>5}"
-            )
+        done_steps += 1
+        if not on_progress:
+            for m_id, _ in MODEL_META:
+                m = comb_res["models"][m_id]
+                print(
+                    f"  {m_id:24s} | Acc={m['accuracy']:6.2f}% P={m['precision']:6.2f}% "
+                    f"R={m['recall']:6.2f}% F1={m['f1']:6.2f}% FPR={m['fpr']:6.2f}% AUC={m['roc_auc']:6.2f}% "
+                    f"| TP={m['tp']:>5} TN={m['tn']:>5} FP={m['fp']:>5} FN={m['fn']:>5}"
+                )
 
-    payload = {
+    return {
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "threshold": DEFAULT_THRESHOLD,
+        "train_dataset": dataset_label,
         "models": [{"id": m_id, "name": m_name} for m_id, m_name in MODEL_META],
         "datasets": results,
     }
+
+
+def main() -> None:
+    payload = evaluate_external_benchmarks()
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     OUT_PATH.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"\nSaved benchmark JSON to {OUT_PATH}")
@@ -236,3 +261,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

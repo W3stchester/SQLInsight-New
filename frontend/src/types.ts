@@ -219,6 +219,7 @@ export interface SimilarityAudit {
   unique_train_templates: number
   unique_test_templates: number
   mean_max_cosine: number
+  cosine_sample_size?: number
   template_overlap: {
     all_count: number
     all_total: number
@@ -312,6 +313,7 @@ export interface ExternalBenchmarkDatasetResult {
 export interface ExternalBenchmarkResultsResponse {
   generated_at: string | null
   threshold: number
+  train_dataset?: string
   models: Array<{ id: string; name: string }>
   datasets: ExternalBenchmarkDatasetResult[]
 }
@@ -401,10 +403,12 @@ export interface ModelResponse {
   }
   dataset?: {
     file: string
+    is_custom?: boolean
     raw_rows: number
     unique_rows: number
     duplicates_removed: number
     label_conflicts_dropped: number
+    skipped_rows?: number
     positive_rows: number
     negative_rows: number
     train_size: number
@@ -565,3 +569,49 @@ export interface DetectionSettings {
   default_threshold: number
   available_models: Array<{ id: string; name: string }>
 }
+
+export interface CustomTrainStats {
+  raw_rows: number
+  unique_rows: number
+  duplicates_removed: number
+  label_conflicts_dropped: number
+  skipped_rows: number
+  train_size: number
+  test_size: number
+  positive_rows: number
+  negative_rows: number
+}
+
+export interface TrainingProfile {
+  id: string
+  name: string
+  dataset_file: string
+  is_default: boolean
+  unique_rows: number | null
+  train_size: number | null
+  test_size: number | null
+  best_f1: number | null
+  created_at: string | null
+}
+
+export interface CustomTrainStatus {
+  job_id: string | null
+  status: 'idle' | 'running' | 'completed' | 'cancelled' | 'failed'
+  dataset_name: string | null
+  profile_name: string | null
+  saved_profile_id: string | null
+  pct: number
+  stage: string
+  detail: string
+  stats: CustomTrainStats | null
+  error: string | null
+  started_at: number | null
+  finished_at: number | null
+  elapsed_seconds: number | null
+  active_dataset: string | null
+  active_profile_id: string
+  active_profile_name: string
+  is_custom: boolean
+  profiles: TrainingProfile[]
+}
+

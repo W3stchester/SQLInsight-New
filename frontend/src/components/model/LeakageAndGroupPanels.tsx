@@ -87,7 +87,7 @@ export default function LeakageAndGroupPanels({ model }: { model: ModelResponse 
           <Panel
             title="Near-Duplicate & Leakage Audit"
             right={`Mean max cosine: ${model.similarity_audit.mean_max_cosine.toFixed(3)}`}
-            subtitle={`Template-skeleton overlap (Test → Train): ${model.similarity_audit.template_overlap.all_pct.toFixed(1)}% all · ${model.similarity_audit.template_overlap.malicious_pct.toFixed(1)}% malicious · ${model.similarity_audit.template_overlap.benign_pct.toFixed(1)}% benign`}
+            subtitle={`Template-skeleton overlap (Test → Train): ${model.similarity_audit.template_overlap.all_pct.toFixed(1)}% all · ${model.similarity_audit.template_overlap.malicious_pct.toFixed(1)}% malicious · ${model.similarity_audit.template_overlap.benign_pct.toFixed(1)}% benign${model.similarity_audit.cosine_sample_size ? ` · Cosine sampled on ${model.similarity_audit.cosine_sample_size.toLocaleString()} test rows` : ''}`}
           >
             <table className="w-full min-w-[360px] text-left text-[12px]">
               <thead>

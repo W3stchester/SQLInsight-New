@@ -46,26 +46,46 @@ def _format_feature(feat: str) -> tuple[str, str]:
     return feat, "feature"
 
 
-@lru_cache(maxsize=1)
+import threading
+
+_BUNDLE_LOCK = threading.RLock()
+_BUNDLE_CACHE: dict | None = None
+
+
 def _load_bundle() -> dict:
-    """Load vectorizer and all trained models into memory once per process."""
-    if not VECTORIZER_PATH.exists():
-        raise FileNotFoundError(f"Missing artifacts in {MODELS_DIR}. Run `python3 ml/train_model.py`.")
-    vectorizer = joblib.load(VECTORIZER_PATH)
-    models = {
-        "logistic_regression": joblib.load(MODELS_DIR / "logistic_regression.joblib"),
-        "complement_nb": joblib.load(MODELS_DIR / "complement_nb.joblib"),
-        "random_forest": joblib.load(MODELS_DIR / "random_forest.joblib"),
-        "xgboost": joblib.load(MODELS_DIR / "xgboost.joblib"),
-        "regex_baseline": RegexBaseline(),
-    }
-    return {
-        "vectorizer": vectorizer,
-        "feature_names": get_feature_names(vectorizer),
-        "models": models,
-        "lr_coef": models["logistic_regression"].coef_[0],
-        "xgb_imp": models["xgboost"].feature_importances_,
-    }
+    """Load vectorizer and all trained models into memory once per process (thread-safe hot-reload)."""
+    global _BUNDLE_CACHE
+    if _BUNDLE_CACHE is not None:
+        return _BUNDLE_CACHE
+    with _BUNDLE_LOCK:
+        if _BUNDLE_CACHE is not None:
+            return _BUNDLE_CACHE
+        if not VECTORIZER_PATH.exists():
+            raise FileNotFoundError(f"Missing artifacts in {MODELS_DIR}. Run `python3 ml/train_model.py`.")
+        vectorizer = joblib.load(VECTORIZER_PATH)
+        models = {
+            "logistic_regression": joblib.load(MODELS_DIR / "logistic_regression.joblib"),
+            "complement_nb": joblib.load(MODELS_DIR / "complement_nb.joblib"),
+            "random_forest": joblib.load(MODELS_DIR / "random_forest.joblib"),
+            "xgboost": joblib.load(MODELS_DIR / "xgboost.joblib"),
+            "regex_baseline": RegexBaseline(),
+        }
+        _BUNDLE_CACHE = {
+            "vectorizer": vectorizer,
+            "feature_names": get_feature_names(vectorizer),
+            "models": models,
+            "lr_coef": models["logistic_regression"].coef_[0],
+            "xgb_imp": models["xgboost"].feature_importances_,
+        }
+        return _BUNDLE_CACHE
+
+
+def reload_bundle() -> dict:
+    """Clear cached model bundle and eagerly load the active artifacts from disk."""
+    global _BUNDLE_CACHE
+    with _BUNDLE_LOCK:
+        _BUNDLE_CACHE = None
+        return _load_bundle()
 
 
 def _explain_linear_csr(X, row_idx: int, coef: np.ndarray, names: list[str], pred: int, top_k: int) -> list[dict]:
