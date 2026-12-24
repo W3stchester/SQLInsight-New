@@ -34,6 +34,7 @@ _REQUIRED_APT = [
     ("multipart", "python3-multipart"),
     ("httpx", "python3-httpx"),
     ("cryptography", "python3-cryptography"),
+    ("xgboost", "xgboost"),
 ]
 
 

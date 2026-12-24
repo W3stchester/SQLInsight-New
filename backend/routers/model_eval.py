@@ -164,7 +164,7 @@ def list_external_benchmarks() -> dict[str, Any]:
 
 @router.get("/external-benchmarks/results")
 def get_external_benchmark_results() -> dict[str, Any]:
-    """Return precomputed 6-model benchmark matrix across all bundled external datasets."""
+    """Return precomputed 5-model benchmark matrix across all bundled external datasets."""
     if not EXTERNAL_RESULTS_PATH.exists():
         return {"generated_at": None, "threshold": 0.5, "models": [], "datasets": []}
     try:

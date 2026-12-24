@@ -166,15 +166,15 @@ class TestSklearnDetectionAndCompare(unittest.TestCase):
         self.assertEqual(res["verdict"], "Normal")
         self.assertIsNone(res["attack_type"])
 
-    def test_live_six_model_comparison(self) -> None:
+    def test_live_five_model_comparison(self) -> None:
         comp = compare_models("admin' OR '1'='1'--", threshold=0.70)
-        self.assertEqual(len(comp["models"]), 6)
+        self.assertEqual(len(comp["models"]), 5)
         ids = {m["id"] for m in comp["models"]}
         self.assertEqual(
             ids,
             {
-                "logistic_regression", "linear_svm", "complement_nb",
-                "random_forest", "hist_gradient_boosting", "regex_baseline",
+                "logistic_regression", "complement_nb",
+                "random_forest", "xgboost", "regex_baseline",
             },
         )
         for m in comp["models"]:

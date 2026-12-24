@@ -22,10 +22,9 @@ FIGURES_DIR = ROOT_DIR / "ml" / "artifacts" / "figures"
 
 PALETTE = {
     "logistic_regression": "#2563eb",
-    "linear_svm": "#0f766e",
     "complement_nb": "#d97706",
     "random_forest": "#7c3aed",
-    "hist_gradient_boosting": "#0891b2",
+    "xgboost": "#0891b2",
     "regex_baseline": "#dc2626",
 }
 
@@ -105,15 +104,15 @@ def build_roc_curve(m: dict) -> str:
         color = PALETTE.get(c["id"], "#334155")
         dash = "7,4" if c["id"] == "regex_baseline" else ""
         svg.append(_polyline(c.get("roc_curve", []), pl, pt, pw, ph, color, 2.8 if c["id"] == "logistic_regression" else 2.1, dash))
-        ly = pt + ph - 125 + i * 24
+        ly = pt + ph - 109 + i * 24
         lx = pl + pw - 315
         dash_attr = ' stroke-dasharray="6,3"' if dash else ""
         legend_rows.append(
             f'<line x1="{lx}" y1="{ly}" x2="{lx + 24}" y2="{ly}" stroke="{color}" stroke-width="3"{dash_attr}/>'
             f'<text x="{lx + 32}" y="{ly + 4}" font-size="13" fill="#0f172a">{html.escape(c["name"])} (AUC = {c["roc_auc"]:.2f}%)</text>'
         )
-    lx0, ly0 = pl + pw - 330, pt + ph - 150
-    svg.append(f'<rect x="{lx0}" y="{ly0}" width="318" height="136" rx="8" fill="#ffffff" fill-opacity="0.95" stroke="#cbd5e1"/>')
+    lx0, ly0 = pl + pw - 330, pt + ph - 134
+    svg.append(f'<rect x="{lx0}" y="{ly0}" width="318" height="120" rx="8" fill="#ffffff" fill-opacity="0.95" stroke="#cbd5e1"/>')
     svg.extend(legend_rows)
     ds = m["dataset"]
     sub = f"n = {ds['test_size']:,} unseen queries ({ds['file']}, overlap = {ds['leakage_overlap']}) · Generated {m['generated_at']}"
@@ -130,14 +129,14 @@ def build_pr_curve(m: dict) -> str:
         color = PALETTE.get(c["id"], "#334155")
         dash = "7,4" if c["id"] == "regex_baseline" else ""
         svg.append(_polyline(c.get("pr_curve", []), pl, pt, pw, ph, color, 2.8 if c["id"] == "logistic_regression" else 2.1, dash))
-        ly = pt + ph - 125 + i * 24
+        ly = pt + ph - 109 + i * 24
         lx = pl + 26
         dash_attr = ' stroke-dasharray="6,3"' if dash else ""
         legend_rows.append(
             f'<line x1="{lx}" y1="{ly}" x2="{lx + 24}" y2="{ly}" stroke="{color}" stroke-width="3"{dash_attr}/>'
             f'<text x="{lx + 32}" y="{ly + 4}" font-size="13" fill="#0f172a">{html.escape(c["name"])} (AP = {c["pr_auc"]:.2f}%)</text>'
         )
-    svg.append(f'<rect x="{pl + 12}" y="{pt + ph - 150}" width="318" height="136" rx="8" fill="#ffffff" fill-opacity="0.95" stroke="#cbd5e1"/>')
+    svg.append(f'<rect x="{pl + 12}" y="{pt + ph - 134}" width="318" height="120" rx="8" fill="#ffffff" fill-opacity="0.95" stroke="#cbd5e1"/>')
     svg.extend(legend_rows)
     ds = m["dataset"]
     sub = f"Precision-Recall tradeoff on {ds['test_size']:,} unseen queries · Generated {m['generated_at']}"
@@ -218,11 +217,7 @@ def build_model_comparison(m: dict) -> str:
             y = pt + ph - bh
             svg.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{bw:.1f}" height="{bh:.1f}" rx="3" fill="{color}"/>')
             svg.append(f'<text x="{x + bw / 2:.1f}" y="{y - 7:.1f}" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1e293b">{val:.1f}</text>')
-        short_name = (
-            c["name"]
-            .replace("Complement ", "Comp. ")
-            .replace("HistGradientBoosting (GBDT)", "HGB (GBDT)")
-        )
+        short_name = c["name"].replace("Complement ", "Comp. ")
         svg.append(f'<text x="{gx:.1f}" y="{pt + ph + 22}" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0f172a">{html.escape(short_name)}</text>')
         svg.append(f'<text x="{gx:.1f}" y="{pt + ph + 40}" text-anchor="middle" font-size="11" fill="#64748b">FPR {c["fpr"]:.2f}% · {c["latency_ms"]:.2f} ms</text>')
 
@@ -232,7 +227,7 @@ def build_model_comparison(m: dict) -> str:
         svg.append(f'<rect x="{lx}" y="10" width="14" height="14" rx="3" fill="{color}"/>')
         svg.append(f'<text x="{lx + 20}" y="22" font-size="13" font-weight="600" fill="#0f172a">{label}</text>')
 
-    sub = f"5 scikit-learn models vs Regex Baseline on the same {m['dataset']['test_size']:,}-row unseen test set · {m['generated_at']}"
+    sub = f"4 ML models (3 scikit-learn + XGBoost) vs Regex Baseline on the same {m['dataset']['test_size']:,}-row unseen test set · {m['generated_at']}"
     return _page_shell("Model Comparison — Precision, Recall & F1", sub, f'<svg viewBox="0 0 {W} {H}">{"".join(svg)}</svg>')
 
 

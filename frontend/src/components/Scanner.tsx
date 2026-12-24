@@ -59,7 +59,7 @@ export default function Scanner({
           SQL Injection Detection
         </h1>
         <p className="mt-1 text-[13.5px] leading-[1.45] text-[#8b95a7]">
-          Real-time scikit-learn classification with normalization, XAI n-gram contributions, and live 6-model comparison.
+          Real-time ML classification with normalization, XAI feature contributions, and live 5-model comparison.
         </p>
       </div>
 
@@ -106,7 +106,7 @@ export default function Scanner({
           ))}
         </div>
 
-        {/* Active global detection config (read-only) & 6-model comparison toggle */}
+        {/* Active global detection config (read-only) & 5-model comparison toggle */}
         <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-md border border-[rgba(148,163,184,0.12)] bg-[#0c1017] px-3 py-2 text-[11.5px] text-[#8b95a7]">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium text-[#94a3b8]">Global engine:</span>
@@ -117,7 +117,7 @@ export default function Scanner({
           <label className="ml-auto flex cursor-pointer select-none items-center gap-2">
             <input type="checkbox" checked={compareAll} onChange={(e) => setCompareAll(e.target.checked)} className="h-3.5 w-3.5 accent-[#3b82f6]" />
             <Layers className="h-3.5 w-3.5 text-[#38bdf8]" />
-            <span className="font-medium text-[#cbd5e1]">Compare all 6 models</span>
+            <span className="font-medium text-[#cbd5e1]">Compare all 5 models</span>
           </label>
         </div>
 
@@ -213,7 +213,7 @@ function LiveModelComparison({ items, activeModelId, threshold }: { items: Model
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[#8b95a7]">
           <Layers className="h-3.5 w-3.5 text-[#38bdf8]" />
-          <span>Live 6-Model Comparison (same query)</span>
+          <span>Live 5-Model Comparison (same query)</span>
         </div>
         {typeof threshold === 'number' && <span className="font-mono text-[10.5px] text-[#647084]">Threshold: {threshold.toFixed(2)}</span>}
       </div>

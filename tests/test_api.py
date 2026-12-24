@@ -38,7 +38,7 @@ class TestFastApiEndpoints(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         body = res.json()
         self.assertIn("sklearn_version", body)
-        self.assertEqual(len(body["comparison"]), 6)
+        self.assertEqual(len(body["comparison"]), 5)
         self.assertIn("bias_audit", body["dataset"])
         self.assertEqual(body["ood_benchmark"]["samples"], 60)
         self.assertEqual(len(body["figures"]), 6)
@@ -53,7 +53,7 @@ class TestFastApiEndpoints(unittest.TestCase):
             "/api/scan",
             json={
                 "query": "best wireless headphones under 100",
-                "model_id": "linear_svm",
+                "model_id": "xgboost",
                 "threshold": 0.7,
                 "compare": True,
             },
@@ -61,9 +61,9 @@ class TestFastApiEndpoints(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         body = res.json()
         self.assertEqual(body["verdict"], "Normal")
-        self.assertEqual(body["model_id"], "linear_svm")
+        self.assertEqual(body["model_id"], "xgboost")
         self.assertEqual(body["threshold"], 0.7)
-        self.assertEqual(len(body["comparison"]), 6)
+        self.assertEqual(len(body["comparison"]), 5)
 
     def test_batch_monitor_and_export(self) -> None:
         empty_batch = self.client.post("/api/scan/batch", json={"csv": "   "})

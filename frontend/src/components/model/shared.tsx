@@ -3,10 +3,9 @@ import { compactNumber } from '../../lib/format'
 
 export const MODEL_COLORS: Record<string, string> = {
   logistic_regression: '#38bdf8',
-  linear_svm: '#a78bfa',
   complement_nb: '#f59e0b',
   random_forest: '#10b981',
-  hist_gradient_boosting: '#06b6d4',
+  xgboost: '#06b6d4',
   regex_baseline: '#f43f5e',
 }
 

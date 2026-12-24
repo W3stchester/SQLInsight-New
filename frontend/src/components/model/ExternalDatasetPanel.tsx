@@ -18,10 +18,9 @@ import { Metric } from './shared'
 
 const SHORT_MODEL_NAMES: Record<string, string> = {
   logistic_regression: 'LogReg',
-  linear_svm: 'Linear SVM',
   complement_nb: 'Comp. NB',
   random_forest: 'Rand. Forest',
-  hist_gradient_boosting: 'HGB (GBDT)',
+  xgboost: 'XGBoost',
   regex_baseline: 'Regex',
 }
 
@@ -337,7 +336,7 @@ export default function ExternalDatasetPanel({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#e2e8f0]">
               <Table2 className="h-3.5 w-3.5 text-[#38bdf8]" />
-              <span>Multi-Dataset External Benchmark Matrix (6 Frozen Models, t={matrix.threshold.toFixed(2)})</span>
+              <span>Multi-Dataset External Benchmark Matrix (5 Frozen Models, t={matrix.threshold.toFixed(2)})</span>
             </div>
             {matrix.generated_at && (
               <span className="font-mono text-[10px] text-[#647084]">
@@ -413,7 +412,7 @@ export default function ExternalDatasetPanel({
             </table>
           </div>
           <div className="text-[10.5px] text-[#647084]">
-            Key diagnostic: on <span className="text-[#94a3b8]">Web Attacks + CSIC 2010</span> multi-parameter form strings (<code>k=v&amp;k=v</code>), linear TF-IDF models account for 98%+ of their total false positives (LR: 1,474 / 1,500 FPs) while CNB/RF/HGB stay below 0.3% FPR.
+            Key diagnostic: on <span className="text-[#94a3b8]">Web Attacks + CSIC 2010</span> multi-parameter form strings (<code>k=v&amp;k=v</code>), Logistic Regression accounts for most of its false positives, while XGBoost, Complement NB, and Random Forest stay well below 1% FPR.
           </div>
         </div>
       )}

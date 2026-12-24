@@ -1,4 +1,4 @@
-"""Evaluate all 6 frozen SQL-Sniffer models across all external datasets in data/.
+"""Evaluate all 5 frozen SQL-Sniffer models across all external datasets in data/.
 
 No retraining is performed; results are written to ml/artifacts/external_benchmarks.json
 for use by docs and the Model Lab UI.

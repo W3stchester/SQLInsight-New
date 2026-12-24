@@ -7,7 +7,7 @@
 یک پلتفرم کامل پایش امنیت وب با **بک‌اند ۱۰۰٪ پایتون** (`FastAPI` · `SQLAlchemy` · `Pydantic` · `pandas` · `scikit-learn` · `cryptography`) و **داشبورد تعاملی React** (`React 19` · `Vite` · `TypeScript` · `Tailwind CSS` · `Recharts`).
 
 ![Backend](https://img.shields.io/badge/Backend-FastAPI_%7C_SQLAlchemy-009688?style=flat-square)
-![ML](https://img.shields.io/badge/ML-scikit--learn_1.2.1-F7931E?style=flat-square)
+![ML](https://img.shields.io/badge/ML-scikit--learn_%7C_XGBoost-F7931E?style=flat-square)
 ![Frontend](https://img.shields.io/badge/Frontend-React_19_%7C_TypeScript-3178C6?style=flat-square)
 ![Database](https://img.shields.io/badge/Storage-SQLite_(WAL)-003B57?style=flat-square)
 ![Tests](https://img.shields.io/badge/Tests-35_Passing-22C55E?style=flat-square)
@@ -27,7 +27,7 @@
 ### ویژگی‌های کلیدی
 
 - **تنظیمات سراسری و یکپارچه تشخیص:** مدل فعال و آستانه تصمیم (Threshold) فقط یک‌بار در تب **Model Lab** تنظیم می‌شوند و تمام بخش‌ها (Query Scan، اسکن دسته‌ای CSV، ورود دستی لاگ و پایش زنده لاگ) دقیقاً از همان معیار مشترک استفاده می‌کنند.
-- **ارزیابی علمی، ممیزی نشت و تست مستقل:** دیتاست یکتاسازی‌شده (`30,809` کوئری یکتا با `0` هم‌پوشانی) + `1,200` پارامتر سالم سخت HTTP فقط در آموزش (`0` هم‌پوشانی خارجی)، مقایسه **۶ روش** (`LR`, `Linear SVM`, `CNB`, `Random Forest`, `HistGradientBoosting GBDT`, `Regex`)، اعتبارسنجی متقاطع ۵ بخشی، **GroupShuffleSplit و 5-Fold GroupKFold**، ممیزی کسینوسی، Ablation (۱۴۰ نمونه)، OOD (۶۰ نمونه) و آزمون مستقل **`WebInject2026 + PayloadsAllTheThings`** (`999` ردیف، هم‌پوشانی `0.10%`).
+- **ارزیابی علمی، ممیزی نشت و تست مستقل:** دیتاست یکتاسازی‌شده (`30,809` کوئری یکتا با `0` هم‌پوشانی) + `1,200` پارامتر سالم سخت HTTP فقط در آموزش (`0` هم‌پوشانی خارجی)، مقایسه **۵ خانواده مجزا** (`Logistic Regression`, `Complement NB`, `Random Forest`, `XGBoost`, `Regex`)، اعتبارسنجی متقاطع ۵ بخشی، **GroupShuffleSplit و 5-Fold GroupKFold**، ممیزی کسینوسی، Ablation (۱۴۰ نمونه)، OOD (۶۰ نمونه) و **۶ دیتاست مستقل خارجی** (`48,100` ردیف).
 - **رمزنگاری اطلاعات حساس و قفل ادمین اختیاری:** رمز عبور SMTP به‌صورت رمزنگاری‌شده (Fernet با پیشوند `enc::`) در SQLite ذخیره می‌شود. سرور به‌صورت پیش‌فرض روی `127.0.0.1:3000` بالا می‌آید و با تنظیم `ADMIN_TOKEN` می‌توان مسیرهای نوشتنی/اسکن، تنظیمات، SMTP، کنترل مانیتور، خروجی‌گیری، Reset و Clear All را با بررسی زمان‌ثابت (constant-time) قفل کرد.
 - **خواندن بهینه و خروجی نامحدود:** هم جدول رویدادها و هم تاریخچه ارسال ایمیل دارای صفحه‌بندی سمت سرور (`page` و `page_size` تا `100` ردیف در هر صفحه) به‌همراه کادر ورود مستقیم شماره صفحه هستند، در حالی که خروجی CSV/JSON به‌صورت جریانی (streaming) و بدون سقف ردیف از SQLite دریافت می‌شود.
 - **حفاظت از عملیات‌های مخرب:** تفکیک کامل میان **Reset** (فقط پاک‌کردن رویدادها)، **Clear** (فقط پاک‌کردن تاریخچه ایمیل) و **Clear All** (پاک‌سازی سراسری) به‌همراه پنجره تأییدیه که دقیقاً اعلام می‌کند چه مواردی حذف یا بازنشانی می‌شوند.
@@ -104,35 +104,31 @@
 ارزیابی روی دیتاست **`data/Modified_SQL_Dataset.csv`** پس از نرمال‌سازی و حذف تکراری‌ها:
 - **رکورد خام:** `30,918` ← **رکورد یکتا:** `30,809` (`107` تکراری حذف و `2` برچسب متناقض کنار گذاشته شد)
 - **تقسیم‌بندی:** طبقه‌بندی‌شده ۸۰/۲۰ (`24,647` آموزش + `1,200` پارامتر سالم سخت فقط در آموزش / `6,162` آزمون دیده‌نشده دست‌نخورده، **`0` هم‌پوشانی**)
-- **ویژگی‌ها:** `97,399` ویژگی متنی TF-IDF (`FeatureUnion`: کلمه `1–2` SQL-aware + کاراکتر `char_wb` `3–5` با `min_df=2`) + `24` ویژگی ساختاری (شامل `has_unclosed_comment` و `is_high_noise`) برای Random Forest و HistGradientBoosting (GBDT)
+- **ویژگی‌ها:** `97,399` ویژگی متنی TF-IDF (`FeatureUnion`: کلمه `1–2` SQL-aware + کاراکتر `char_wb` `3–5` با `min_df=2`) برای LR، CNB و XGBoost (`tree_method=hist`)، به‌همراه `24` ویژگی ساختاری (شامل `has_unclosed_comment` و `is_high_noise`) برای Random Forest.
 
-### مقایسه ۶ روش روی مجموعه آزمون (`6,162` کوئری دیده‌نشده)
+### مقایسه ۵ خانواده مدل روی مجموعه آزمون (`6,162` کوئری دیده‌نشده)
 
 | مدل | Accuracy | Precision | Recall | F1 | FPR | ROC-AUC | PR-AUC |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **Logistic Regression** *(پیش‌فرض اولیه)* | **99.63%** | **99.73%** | **99.25%** | **99.49%** | **0.15%** | **99.83%** | **99.82%** |
-| Linear SVM (کالیبره‌شده) | 99.64% | 99.73% | 99.29% | 99.51% | 0.15% | 99.84% | 99.83% |
 | Random Forest | 99.71% | 99.65% | 99.56% | 99.60% | 0.21% | 99.97% | 99.97% |
-| **HistGradientBoosting (GBDT)** | **99.69%** | **99.73%** | **99.43%** | **99.58%** | **0.15%** | **99.97%** | **99.96%** |
+| **XGBoost** *(TF-IDF خلوت، `75.9 KB`)* | **99.56%** | **99.73%** | **99.07%** | **99.40%** | **0.15%** | **99.88%** | **99.81%** |
 | Complement Naive Bayes | 93.90% | 86.18% | 99.29% | 92.27% | 9.23% | 99.81% | 99.75% |
 | Regex Baseline *(غیر ML)* | 85.86% | 90.93% | 68.29% | 78.00% | 3.95% | 82.17% | 73.73% |
-
-> چون `xgboost` در محیط آفلاین موجود نیست، الگوریتم تقویت گرادیان هیستوگرامی بومی `scikit-learn` (`HistGradientBoostingClassifier` هم‌خانواده `XGBoost`/`LightGBM`) با سرعت `3.92 ms` و حجم `237.5 KB` مقایسه شده است.
 
 - **آستانه پیشنهادی (Best F1):** `0.40` ← F1 برابر **`99.49%`**، Precision `99.69%`، Recall `99.29%` و FPR `0.18%` (`TP=2,245, TN=3,894, FP=7, FN=16`)
 - **آستانه High-Recall:** `0.20` ← Recall برابر **`99.51%`**، F1 `99.38%` و FPR `0.44%` (`FP=17, FN=11`)
 - **بنچمارک مستقل خارجی (`WebInject2026 + PayloadsAllTheThings`، `999` ردیف، هم‌پوشانی `0.10%`، `0` هم‌پوشانی با نمونه‌های سخت @ `0.50`):**
-  - Linear SVM: دقت **`95.80%`** / F1 **`93.77%`** / FPR **`2.88%`** (`FP: 127 → 19`)
-  - Logistic Regression: دقت **`95.60%`** / F1 **`93.39%`** / FPR **`2.42%`** (`FP: 97 → 16`)
-  - Random Forest: دقت `93.29%` / F1 `90.50%` / FPR `7.12%` (`FP: 122 → 47`)
-  - Complement NB: دقت `93.19%` / F1 `89.34%` / FPR **`2.12%`** (`FP: 44 → 14`)
-  - HistGradientBoosting (GBDT): دقت `91.29%` / F1 `87.90%` / FPR `9.70%` (`FP=64`)
+  - Logistic Regression: دقت **`95.60%`** / F1 **`93.39%`** / FPR **`2.42%`** (`FP=16`)
+  - XGBoost: دقت `93.49%` / F1 `90.54%` / FPR `5.61%` (`FP=37`)
+  - Random Forest: دقت `93.29%` / F1 `90.50%` / FPR `7.12%` (`FP=47`)
+  - Complement NB: دقت `93.19%` / F1 `89.34%` / FPR **`2.12%`** (`FP=14`)
   - Regex Baseline: دقت `92.49%` / F1 `90.01%` / FPR `11.21%` (`FP=74`)
 - **بنچمارک گسترده چنددیتاستی (`۵` دیتاست جدید، `47,101` ردیف یکتا، هم‌پوشانی `0.00%` @ `0.50` — [`docs/EXTERNAL_BENCHMARKS.md`](docs/EXTERNAL_BENCHMARKS.md)):**
-  - مجموع کل ۵ دیتاست: LR **`96.06%`** F1 (`98.53%` Recall، `6.14%` FPR؛ `1,474 / 1,500` FP از فرم‌های چندپارامتری CSIC)، Linear SVM `91.71%`، CNB `89.64%`، RF `82.92%` (`0.07%` FPR)، HGB `81.51%` (`0.12%` FPR)، Regex `82.63%`.
-  - نتایج شاخص: `HttpParamsDataset` (`22,554`) LR **`99.95%`** F1؛ `SQLiV5 Adversarial` (`10,468`) SVM **`99.61%`** / LR `99.53%` در برابر Regex `77.62%`؛ `Web Attacks + CSIC 2010` (`12,957`) CNB **`94.27%`** F1 (`0.24%` FPR)؛ `sqlmap + libinjection + FuzzDB` (`736` فقط حمله) CNB **`99.73%`** / LR و SVM `99.59%` Recall؛ `OWASP Burp Intruder` (`386` فقط حمله) HGB **`91.97%`** Recall.
+  - مجموع کل ۵ دیتاست: **XGBoost `98.13%` F1 (`96.48%` Recall، `0.14%` FPR، `FP=35`)**، LR `96.06%` F1 (`98.53%` Recall، `6.14%` FPR؛ `1,474 / 1,500` FP از فرم‌های چندپارامتری CSIC)، CNB `89.64%`، RF `82.92%` (`0.07%` FPR)، Regex `82.63%`.
+  - نتایج شاخص: `HttpParamsDataset` (`22,554`) LR **`99.95%`** / XGBoost **`99.32%`** F1؛ `SQLiV5 Adversarial` (`10,468`) LR **`99.53%`** / RF `98.00%` / XGBoost `97.71%` در برابر Regex `77.62%`؛ `Web Attacks + CSIC 2010` (`12,957`) CNB **`94.27%`** / XGBoost **`93.77%`** F1 (`0.14%` FPR)؛ `sqlmap + libinjection + FuzzDB` (`736` فقط حمله) CNB **`99.73%`** / LR `99.59%` / XGBoost `97.28%` Recall؛ `OWASP Burp Intruder` (`386` فقط حمله) RF **`90.67%`** Recall.
 - **مطالعه Ablation نرمال‌سازی (`140` نمونه مبهم‌سازی و مرزی):** Recall از **`88.00%`** (حالت خام) به **`97.00%`** (نرمال‌سازی‌شده) با FPR برابر **`0.00%`** افزایش می‌یابد (`URL encoding`: از `45.0%` به `95.0%`).
-- **بنچمارک استرس OOD (`60` نمونه):** LR و SVM **`98.33%`**، RF `96.67%`، CNB `95.00%`، HGB `93.33%` و Regex `100.00%` (`0.00%` FPR).
+- **بنچمارک استرس OOD (`60` نمونه):** **XGBoost و Regex `100.00%`**، LR `98.33%`، RF `96.67%` و CNB `95.00%` (`0.00%` FPR).
 
 ### شفافیت و محدودیت‌های شناخته‌شده
 - **طبقه‌بندی دودویی + برچسب‌گذاری مبتنی بر قاعده:** مدل یادگیری ماشین فقط تشخیص دودویی (`Suspicious` / `Normal`) انجام می‌دهد؛ نوع حمله (`UNION-based`، `Boolean-based`، `Time-based` و...) *پس از تشخیص* توسط قواعد Regex (`ml/baseline_regex.py`) برچسب‌گذاری می‌شود.
@@ -185,10 +181,10 @@ npm run dev
 
 | دستور | کاربرد |
 |---|---|
-| `npm run dev` | بیلد فرانت‌اند (`vite build`) و اجرای FastAPI با `python3 -m backend.server` |
+| `npm run dev` | بیلد فرانت‌اند (`vite build`)، ساخت/فعال‌سازی خودکار محیط `venv/` (و نصب `requirements.txt` در صورت ساخت جدید) و اجرای FastAPI |
 | `npm run build` | بررسی تایپ TypeScript (`tsc --noEmit`) + بیلد نسخه نهایی Vite |
 | `npm run lint` | بررسی تایپ TypeScript (`tsc -p frontend/tsconfig.app.json --noEmit`) |
-| `npm start` | اجرای مستقیم `python3 -m backend.server` با خروجی بیلدشده `frontend/dist/` |
+| `npm start` | فعال‌سازی/ساخت خودکار `venv/` و اجرای `backend.server` با خروجی بیلدشده `frontend/dist/` |
 | `python3 -m backend.server --host 0.0.0.0 --port 8080` | تغییر مستقیم آدرس و پورت اجرا از طریق خط فرمان |
 | `python3 -m unittest discover -s tests -v` | اجرای تمام **۳۵** تست واحد و یکپارچه‌سازی (ML + FastAPI) |
 
@@ -225,16 +221,16 @@ sql-sniffer/
 │   ├── crypto.py                #   رمزنگاری Fernet برای رمز عبور SMTP
 │   ├── alerts.py                #   ارسال SMTP، Cooldown، تایمر Digest و لاگ ممیزی
 │   └── log_monitor.py           #   پارسر لاگ Apache/Nginx و ترد پایشگر فایل
-├── ml/                          # پایپ‌لاین اصلی یادگیری ماشین (scikit-learn — ۶ روش)
+├── ml/                          # پایپ‌لاین اصلی یادگیری ماشین (scikit-learn + XGBoost — ۵ مدل)
 │   ├── normalize.py             #   نرمال‌سازی URL/کامنت/هگز/CHAR و پرچم‌های unclosed_comment و high_noise
 │   ├── preprocess.py            #   پاک‌سازی دیتاست، SQL_TOKEN_PATTERN، ۲۴ ویژگی ساختاری و کنترل نشت
 │   ├── hard_negatives.py        #   ۱٬۲۰۰ پارامتر سالم سخت HTTP فقط برای آموزش (۰ هم‌پوشانی خارجی)
 │   ├── baseline_regex.py        #   مدل پایه Regex و برچسب‌گذاری نوع حمله پس از تشخیص
 │   ├── obfuscation_set.py       #   بنچمارک مبهم‌سازی (۱۴۰ نمونه) و OOD (۶۰ نمونه)
 │   ├── metrics.py               #   معیارهای ارزیابی، منحنی‌های ROC/PR و تنظیم آستانه
-│   ├── train_model.py           #   آموزش بازتولیدپذیر ۶ مدل و ساخت خروجی‌ها
-│   ├── render_figures.py        #   بازتولید ۶ نمودار آفلاین PNG با کیفیت ۲۰۰ DPI از metrics.json
-│   ├── detect.py                #   استنتاج درون‌پروسه‌ای، detect_batch، مقایسه و XAI
+│   ├── train_model.py           #   آموزش بازتولیدپذیر ۵ مدل و ساخت خروجی‌ها
+│   ├── render_figures.py        #   بازتولید ۶ نمودار آفلاین PNG از metrics.json
+│   ├── detect.py                #   استنتاج درون‌پروسه‌ای، detect_batch، مقایسه و XAI (شامل TreeSHAP)
 │   └── artifacts/               #   مدل‌های .joblib، metrics.json و نمودارها/جداول بازتولیدشده
 ├── frontend/                    # داشبورد React 19 + Vite + TypeScript + Tailwind
 │   ├── vite.config.ts           #   تنظیمات بیلد و chunking
@@ -245,7 +241,7 @@ sql-sniffer/
 │       ├── lib/                 #   api.ts (توکن در حافظه)، csv.ts، format.ts، usePolling.ts
 │       └── components/
 │           ├── Dashboard.tsx    #   KPIها، نمودارها، فیلترها، صفحه‌بندی و مودال بررسی انسانی
-│           ├── Scanner.tsx      #   اسکن تکی و مقایسه زنده ۶ مدل
+│           ├── Scanner.tsx      #   اسکن تکی و مقایسه زنده ۵ مدل
 │           ├── BatchAndLog.tsx  #   اسکن دسته‌ای CSV و پایشگر/ورود لاگ Apache/Nginx
 │           ├── EvaluationProgress.tsx # نوار پیشرفت و آمار زنده TP/TN/FP/FN مشترک
 │           ├── ModelPerformance.tsx   # کانتینر سبک آزمایشگاه مدل
@@ -253,10 +249,11 @@ sql-sniffer/
 │           ├── AlertTab.tsx     #   کانتینر سبک تب هشدار
 │           └── alerts/          #   NotificationsCard، SmtpCard، AlertHistoryCard، shared
 ├── data/                        # دیتاست اصلی، خارجی و ۵ دیتاست یکتای جدید (۷۹٬۰۱۹ ردیف؛ نک: data/README.md)
+├── scripts/                     #   start_backend.mjs (venv خودکار) و traffic_simulator.py
 ├── tests/                       # ۳۵ تست واحد و یکپارچه‌سازی (test_ml.py، test_api.py)
 ├── docs/                        # مستندات فنی تخصصی
 │   ├── PRESENTATION.md          #   راهنمای یکپارچه فارسی برای ارائه و دفاع
-│   ├── EXTERNAL_BENCHMARKS.md   #   بنچمارک کامل ۶ مدل روی ۶ دیتاست مستقل و تحلیل خطا
+│   ├── EXTERNAL_BENCHMARKS.md   #   بنچمارک کامل ۵ مدل روی ۶ دیتاست مستقل و تحلیل خطا
 │   ├── API.md                   #   مرجع کامل مسیرهای REST API و سطوح دسترسی
 │   ├── ARCHITECTURE.md          #   معماری سیستم، جداول SQLite و تصمیمات طراحی
 │   ├── MODEL.md                 #   پایپ‌لاین ML، ویژگی‌ها، XAI و فایل‌های خروجی
@@ -273,10 +270,10 @@ sql-sniffer/
 | راهنما | محتوا |
 |---|---|
 | [`docs/PRESENTATION.md`](docs/PRESENTATION.md) | راهنمای یکپارچه ارائه و دفاع (دامنه، جداول علمی، تست مستقل، پرسش و پاسخ، سناریوی دمو) |
-| [`docs/EXTERNAL_BENCHMARKS.md`](docs/EXTERNAL_BENCHMARKS.md) | نتایج کامل ۶ مدل روی ۶ دیتاست مستقل خارجی (`47,101` ردیف جدید) و تحلیل خطا |
+| [`docs/EXTERNAL_BENCHMARKS.md`](docs/EXTERNAL_BENCHMARKS.md) | نتایج کامل ۵ مدل روی ۶ دیتاست مستقل خارجی (`47,101` ردیف جدید) و تحلیل خطا |
 | [`docs/API.md`](docs/API.md) | مرجع کامل API، قرارداد صفحه‌بندی، خروجی جریانی و جدول دسترسی `ADMIN_TOKEN` |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | دیاگرام اجزا، ساختار جداول SQLite WAL و تصمیمات معماری |
-| [`docs/MODEL.md`](docs/MODEL.md) | نرمال‌سازی، استخراج ویژگی، مقایسه ۶ مدل، XAI و خروجی‌های آموزش |
+| [`docs/MODEL.md`](docs/MODEL.md) | نرمال‌سازی، استخراج ویژگی، مقایسه ۵ مدل (شامل XGBoost)، XAI و خروجی‌های آموزش |
 | [`docs/DATASET.md`](docs/DATASET.md) | پاک‌سازی دیتاست، بررسی نشت داده، ممیزی سوگیری وردپرس و مجموعه‌های OOD/مبهم‌سازی |
 
 ---

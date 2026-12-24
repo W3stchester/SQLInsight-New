@@ -1,4 +1,4 @@
-"""SQL-Sniffer scikit-learn inference, XAI, and live 6-model comparison.
+"""SQL-Sniffer ML inference, XAI, and live 5-model comparison.
 
 Run directly from CLI:
     python3 ml/detect.py "admin' OR '1'='1--"
@@ -26,13 +26,12 @@ VECTORIZER_PATH = MODELS_DIR / "vectorizer.joblib"
 
 MODEL_META = [
     ("logistic_regression", "Logistic Regression"),
-    ("linear_svm", "Linear SVM"),
     ("complement_nb", "Complement Naive Bayes"),
     ("random_forest", "Random Forest"),
-    ("hist_gradient_boosting", "HistGradientBoosting (GBDT)"),
+    ("xgboost", "XGBoost"),
     ("regex_baseline", "Regex Baseline"),
 ]
-STRUCTURAL_MODELS = {"random_forest", "hist_gradient_boosting"}
+STRUCTURAL_MODELS = {"random_forest"}
 VALID_MODELS = {m_id for m_id, _ in MODEL_META}
 DEFAULT_THRESHOLD = 0.5
 
@@ -55,24 +54,17 @@ def _load_bundle() -> dict:
     vectorizer = joblib.load(VECTORIZER_PATH)
     models = {
         "logistic_regression": joblib.load(MODELS_DIR / "logistic_regression.joblib"),
-        "linear_svm": joblib.load(MODELS_DIR / "linear_svm.joblib"),
         "complement_nb": joblib.load(MODELS_DIR / "complement_nb.joblib"),
         "random_forest": joblib.load(MODELS_DIR / "random_forest.joblib"),
-        "hist_gradient_boosting": joblib.load(MODELS_DIR / "hist_gradient_boosting.joblib"),
+        "xgboost": joblib.load(MODELS_DIR / "xgboost.joblib"),
         "regex_baseline": RegexBaseline(),
     }
-    svm_cal = models["linear_svm"]
-    svm_coef = (
-        np.mean([c.estimator.coef_[0] for c in svm_cal.calibrated_classifiers_], axis=0)
-        if hasattr(svm_cal, "calibrated_classifiers_")
-        else None
-    )
     return {
         "vectorizer": vectorizer,
         "feature_names": get_feature_names(vectorizer),
         "models": models,
         "lr_coef": models["logistic_regression"].coef_[0],
-        "svm_coef": svm_coef,
+        "xgb_imp": models["xgboost"].feature_importances_,
     }
 
 
@@ -121,28 +113,60 @@ def _explain_rf(S_row: np.ndarray, rf_model, top_k: int) -> list[dict]:
     ]
 
 
-def _explain_hgb(S_row: np.ndarray, hgb_model, base_proba: float, pred: int, top_k: int) -> list[dict]:
-    """Fast local leave-one-out explanation for HistGradientBoosting (no feature_importances_)."""
-    active = [i for i in range(len(STRUCTURAL_FEATURE_NAMES)) if S_row[i] != 0]
-    if not active:
+def _explain_xgb_shap(X_row, xgb_model, names: list[str], pred: int, top_k: int) -> list[dict]:
+    """Exact local TreeSHAP contributions via XGBoost's native pred_contribs."""
+    import xgboost as xgb
+
+    csr = X_row.tocsr()
+    cols = csr.indices
+    vals = csr.data
+    if len(cols) == 0:
         return []
-    perturbed = np.repeat(S_row[None, :], len(active), axis=0)
-    for r, idx in enumerate(active):
-        perturbed[r, idx] = 0.0
-    deltas = base_proba - hgb_model.predict_proba(perturbed)[:, 1]
-    scored = [
-        (float(delta), STRUCTURAL_FEATURE_NAMES[idx], float(S_row[idx]))
-        for idx, delta in zip(active, deltas)
-        if (delta > 0 if pred == 1 else delta < 0)
+    contribs = xgb_model.get_booster().predict(xgb.DMatrix(csr), pred_contribs=True)[0]
+    items = [
+        (float(contribs[c]), names[c], float(contribs[c] / v) if v != 0 else 0.0, float(v))
+        for c, v in zip(cols, vals)
+        if contribs[c] != 0
     ]
-    scored.sort(key=lambda t: abs(t[0]), reverse=True)
-    return [
-        {
-            "feature": f"s:{name}", "label": name, "kind": "structural",
-            "weight": round(delta, 4), "value": round(val, 4), "contribution": round(delta, 4),
-        }
-        for delta, name, val in scored[:top_k]
+    items.sort(key=lambda t: t[0], reverse=(pred == 1))
+
+    out, seen = [], set()
+    for contrib, feat, weight, val in items:
+        if len(out) >= top_k or (pred == 1 and contrib <= 0) or (pred == 0 and contrib >= 0):
+            break
+        label, kind = _format_feature(feat)
+        if label and label not in seen:
+            seen.add(label)
+            out.append({
+                "feature": feat, "label": label, "kind": kind,
+                "weight": round(weight, 4), "value": round(val, 4), "contribution": round(contrib, 4),
+            })
+    return out
+
+
+def _explain_xgb_csr_fast(X, row_idx: int, imp: np.ndarray, names: list[str], top_k: int) -> list[dict]:
+    """Fast gain-importance × TF-IDF explanation for large batch scans."""
+    start, end = X.indptr[row_idx], X.indptr[row_idx + 1]
+    cols = X.indices[start:end]
+    vals = X.data[start:end]
+    items = [
+        (float(imp[c]) * float(v), names[c], float(imp[c]), float(v))
+        for c, v in zip(cols, vals)
+        if imp[c] > 0
     ]
+    items.sort(key=lambda t: t[0], reverse=True)
+    out, seen = [], set()
+    for contrib, feat, weight, val in items:
+        if len(out) >= top_k:
+            break
+        label, kind = _format_feature(feat)
+        if label and label not in seen:
+            seen.add(label)
+            out.append({
+                "feature": feat, "label": label, "kind": kind,
+                "weight": round(weight, 4), "value": round(val, 4), "contribution": round(contrib, 4),
+            })
+    return out
 
 
 def _clamp_threshold(threshold: float | None) -> float:
@@ -170,12 +194,10 @@ def _explain(
 ) -> list[dict]:
     if model_id == "logistic_regression":
         return _explain_linear(X_row, bundle["lr_coef"], bundle["feature_names"], pred, top_k)
-    if model_id == "linear_svm" and bundle["svm_coef"] is not None:
-        return _explain_linear(X_row, bundle["svm_coef"], bundle["feature_names"], pred, top_k)
     if model_id == "random_forest" and S_mat is not None:
         return _explain_rf(S_mat[0], bundle["models"]["random_forest"], top_k)
-    if model_id == "hist_gradient_boosting" and S_mat is not None:
-        return _explain_hgb(S_mat[0], bundle["models"]["hist_gradient_boosting"], proba, pred, top_k)
+    if model_id == "xgboost":
+        return _explain_xgb_shap(X_row, bundle["models"]["xgboost"], bundle["feature_names"], pred, top_k)
     if model_id == "regex_baseline":
         rules = bundle["models"]["regex_baseline"].matched_rules(norm or raw)
         return [
@@ -186,7 +208,7 @@ def _explain(
 
 
 def compare_models(query: str | None, threshold: float | None = None) -> dict:
-    """Score one query across all 6 models (5 scikit-learn + Regex Baseline)."""
+    """Score one query across all 5 models (3 scikit-learn + XGBoost + Regex Baseline)."""
     t_all = time.perf_counter()
     raw = "" if query is None else str(query)
     norm = normalize_query(raw)
@@ -293,7 +315,8 @@ def detect_batch(
         X = bundle["vectorizer"].transform(norms).tocsr()
         probas = model.predict_proba(X)[:, 1]
 
-    coef = bundle["lr_coef"] if chosen == "logistic_regression" else (bundle["svm_coef"] if chosen == "linear_svm" else None)
+    coef = bundle["lr_coef"] if chosen == "logistic_regression" else None
+    xgb_imp = bundle["xgb_imp"] if chosen == "xgboost" else None
     per_row_ms = round(((time.perf_counter() - t0) * 1000.0) / len(raws), 4)
 
     results: list[dict] = []
@@ -304,8 +327,8 @@ def detect_batch(
             explanation = _explain_linear_csr(X, i, coef, names, pred, top_k)
         elif chosen == "random_forest" and S_mat is not None and (pred == 1 or explain_normal):
             explanation = _explain_rf(S_mat[i], model, top_k)
-        elif chosen == "hist_gradient_boosting" and S_mat is not None and (pred == 1 or explain_normal):
-            explanation = _explain_hgb(S_mat[i], model, proba, pred, top_k)
+        elif xgb_imp is not None and X is not None and (pred == 1 or explain_normal):
+            explanation = _explain_xgb_csr_fast(X, i, xgb_imp, names, top_k)
         elif chosen == "regex_baseline" and (pred == 1 or explain_normal):
             explanation = [
                 {"feature": f"rule:{r}", "label": r, "kind": "regex-rule", "weight": 1.0, "value": 1.0, "contribution": 1.0}

@@ -22,13 +22,12 @@ except ImportError:
     HAS_MATPLOTLIB = False
 import numpy as np  # noqa: E402
 import sklearn  # noqa: E402
-from sklearn.calibration import CalibratedClassifierCV  # noqa: E402
-from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier  # noqa: E402
+from sklearn.ensemble import RandomForestClassifier  # noqa: E402
 from sklearn.linear_model import LogisticRegression  # noqa: E402
 from sklearn.metrics import precision_recall_curve, roc_curve  # noqa: E402
 from sklearn.model_selection import GroupKFold, GroupShuffleSplit, StratifiedKFold, train_test_split  # noqa: E402
 from sklearn.naive_bayes import ComplementNB  # noqa: E402
-from sklearn.svm import LinearSVC  # noqa: E402
+from xgboost import XGBClassifier  # noqa: E402
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR))
@@ -56,21 +55,13 @@ CV_KEYS = ("accuracy", "precision", "recall", "f1", "roc_auc")
 HELD_KEYS = ("accuracy", "precision", "recall", "f1", "fpr", "roc_auc", "pr_auc")
 
 
-def _build_models(seed: int, rf_trees: int = 120, hgb_iters: int = 200) -> list[tuple[str, str, str, str, str, object]]:
-    """Single source of truth for all 5 scikit-learn models: (id, name, label, color, input_kind, estimator)."""
+def _build_models(seed: int, rf_trees: int = 120, xgb_trees: int = 160) -> list[tuple[str, str, str, str, str, object]]:
+    """Single source of truth for all 4 ML models (3 sklearn + XGBoost): (id, name, label, color, input_kind, estimator)."""
     return [
         (
             "logistic_regression", "Logistic Regression", "sklearn LogisticRegression (L2)",
             "#0284c7", "tfidf",
             LogisticRegression(C=5.0, max_iter=1000, class_weight="balanced", solver="lbfgs", random_state=seed),
-        ),
-        (
-            "linear_svm", "Linear SVM", "sklearn LinearSVC (Calibrated)",
-            "#7c3aed", "tfidf",
-            CalibratedClassifierCV(
-                LinearSVC(C=1.0, class_weight="balanced", max_iter=2000, random_state=seed),
-                cv=3, method="sigmoid",
-            ),
         ),
         (
             "complement_nb", "Complement Naive Bayes", "sklearn ComplementNB",
@@ -85,11 +76,13 @@ def _build_models(seed: int, rf_trees: int = 120, hgb_iters: int = 200) -> list[
             ),
         ),
         (
-            "hist_gradient_boosting", "HistGradientBoosting (GBDT)", "sklearn HistGradientBoosting (XGBoost-family GBDT)",
-            "#0891b2", "structural",
-            HistGradientBoostingClassifier(
-                max_iter=hgb_iters, learning_rate=0.06, max_depth=7,
-                l2_regularization=1.0, random_state=seed,
+            "xgboost", "XGBoost", f"XGBoost ({xgb_trees} Trees, hist, sparse TF-IDF)",
+            "#0891b2", "tfidf",
+            XGBClassifier(
+                n_estimators=xgb_trees, max_depth=6, learning_rate=0.12,
+                subsample=0.8, colsample_bytree=0.35, reg_lambda=1.0,
+                eval_metric="logloss", tree_method="hist",
+                random_state=seed, n_jobs=-1,
             ),
         ),
     ]
@@ -255,7 +248,7 @@ def _write_thesis_tables(metrics: dict) -> None:
         f"Train/Test overlap: **{ds['leakage_overlap']}**",
         f"- Benign keyword bias: `{ba['benign_with_select']:,}` `SELECT`, `{ba['benign_with_union_select']:,}` `UNION SELECT`, `{ba['benign_with_wp_prefix']:,}` `wp_`.",
         f"- Training-only benign HTTP hard negatives: **`{metrics['hard_negative_augmentation']['count']:,}`** synthetic samples (`0` in test/validation folds; `0` overlap with external benchmark).",
-        "- Gradient Boosting note: `xgboost` is unavailable in the offline runtime environment, so scikit-learn's native `HistGradientBoostingClassifier` (XGBoost/LightGBM-family GBDT) is evaluated.", "",
+        "- Model families (5 total): Linear (`Logistic Regression`), Probabilistic (`Complement Naive Bayes`), Bagging (`Random Forest`, 24 structural features), Boosting (`XGBoost`, sparse TF-IDF `tree_method=hist`), and Non-ML Rule Baseline (`Regex`).", "",
         "## 2. Model Comparison (Same Unseen Held-Out Test Set)", "",
         "| Model | Accuracy | Precision | Recall | F1 | FPR | ROC-AUC | PR-AUC | FP | FN | Latency (ms) | Size (KB) |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
@@ -363,7 +356,7 @@ def main() -> None:
     ood_S = extract_structural_matrix(ood_q)
     latency_sample = q_te[:400]
 
-    # 3. Train, save, and evaluate all 5 scikit-learn models + Regex Baseline
+    # 3. Train, save, and evaluate all 4 ML models + Regex Baseline
     comparison, ood_rows, plot_scores, trained = [], [], {}, {}
     for m_id, name, label, color, kind, est in _build_models(RANDOM_STATE):
         X_fit, X_eval, X_ood = (S_tr, S_te, ood_S) if kind == "structural" else (X_tr, X_te, ood_X)
@@ -425,7 +418,7 @@ def main() -> None:
         fX_va = fvec.transform([norm_all[i] for i in fi_va])
         fS_tr = np.vstack([S_all[fi_tr], hn_S])
         fy_tr = np.concatenate([labels[fi_tr], hn_y])
-        for _id, name, _lbl, _col, kind, est in _build_models(RANDOM_STATE + fold_i, rf_trees=80, hgb_iters=120):
+        for _id, name, _lbl, _col, kind, est in _build_models(RANDOM_STATE + fold_i, rf_trees=80, xgb_trees=100):
             X_f_tr, X_f_va = (fS_tr, S_all[fi_va]) if kind == "structural" else (fX_tr, fX_va)
             est.fit(X_f_tr, fy_tr)
             res = evaluate_predictions(labels[fi_va], est.predict_proba(X_f_va)[:, 1])
@@ -471,7 +464,7 @@ def main() -> None:
         fX_va = fvec.transform([norm_all[i] for i in fi_va])
         fS_tr = np.vstack([S_all[fi_tr], hn_S])
         fy_tr = np.concatenate([labels[fi_tr], hn_y])
-        for _id, name, _lbl, _col, kind, est in _build_models(RANDOM_STATE + 100 + fold_i, rf_trees=80, hgb_iters=120):
+        for _id, name, _lbl, _col, kind, est in _build_models(RANDOM_STATE + 100 + fold_i, rf_trees=80, xgb_trees=100):
             X_f_tr, X_f_va = (fS_tr, S_all[fi_va]) if kind == "structural" else (fX_tr, fX_va)
             est.fit(X_f_tr, fy_tr)
             res = evaluate_predictions(labels[fi_va], est.predict_proba(X_f_va)[:, 1])
@@ -506,7 +499,7 @@ def main() -> None:
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "python_version": f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
         "sklearn_version": sklearn.__version__,
-        "engine_note": f"Standard scikit-learn {sklearn.__version__} ML engine (joblib artifacts). xgboost is unavailable offline; HistGradientBoostingClassifier (GBDT) is evaluated alongside LR, Linear SVM, CNB, Random Forest, and Regex.",
+        "engine_note": f"Standard scikit-learn {sklearn.__version__} + XGBoost ML engine (joblib artifacts): Logistic Regression, Complement NB, Random Forest (structural), XGBoost (sparse TF-IDF hist), and Regex Baseline.",
         "attack_type_note": "Post-detection rule tagging (Regex), NOT multi-class ML.",
         "hard_negative_augmentation": {
             "generator": "ml/hard_negatives.py (domain-general benign HTTP parameters)",

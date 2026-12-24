@@ -33,10 +33,9 @@ export default function ModelPerformance({
 
   const modelChoices = detectionSettings?.available_models ?? [
     { id: 'logistic_regression', name: 'Logistic Regression' },
-    { id: 'linear_svm', name: 'Linear SVM' },
     { id: 'complement_nb', name: 'Complement Naive Bayes' },
     { id: 'random_forest', name: 'Random Forest' },
-    { id: 'hist_gradient_boosting', name: 'HistGradientBoosting (GBDT)' },
+    { id: 'xgboost', name: 'XGBoost' },
     { id: 'regex_baseline', name: 'Regex Baseline' },
   ]
 
