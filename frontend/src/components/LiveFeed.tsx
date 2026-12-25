@@ -166,7 +166,7 @@ export default function LiveFeed({
                   setResetOpen(true)
                 }}
                 disabled={resetBusy || total === 0}
-                title="Clear all detection events only (keeps SMTP and model settings)"
+                title="Clear all detection events only (keeps model settings)"
                 className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[rgba(244,63,94,0.28)] bg-rose-500/10 px-2.5 text-[11.5px] font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -392,7 +392,7 @@ export default function LiveFeed({
         description="This permanently clears all recorded detection events from SQLite."
         items={[
           `All ${total.toLocaleString()} detection event${total === 1 ? '' : 's'} and dashboard counters/charts`,
-          'Your SMTP settings, alert rules, delivery logs, and global model settings will NOT be touched',
+          'Your global model settings will remain',
         ]}
         confirmLabel="Reset events"
         busy={resetBusy}

@@ -1,77 +1,37 @@
 import { useEffect, useRef, useState } from 'react'
 
-export interface EventStreamState {
-  connected: boolean
-}
+type StreamHandlers = Record<'events' | 'monitor' | 'settings' | 'connect', () => void>
 
-/**
- * Subscribes to `/api/events/stream` (SSE) and triggers `onUpdate` whenever
- * backend events are created, reviewed, or cleared.
- * - Coalesces bursts (e.g. batch CSV or log monitor) via trailing debounce.
- * - Immediately resyncs via `onUpdate` after automatic reconnection.
- */
-export function useEventStream(
-  onUpdate: () => void,
-  { url = '/api/events/stream', debounceMs = 120, enabled = true, onModelUpdate }: {
-    url?: string
-    debounceMs?: number
-    enabled?: boolean
-    onModelUpdate?: () => void
-  } = {},
-): EventStreamState {
+export function useEventStream(handlers: StreamHandlers) {
   const [connected, setConnected] = useState(false)
-  const onUpdateRef = useRef(onUpdate)
-  onUpdateRef.current = onUpdate
-  const onModelUpdateRef = useRef(onModelUpdate)
-  onModelUpdateRef.current = onModelUpdate
+  const handlersRef = useRef(handlers)
+  handlersRef.current = handlers
 
   useEffect(() => {
-    if (!enabled || typeof EventSource === 'undefined') {
-      setConnected(false)
-      return
-    }
-
-    let timer: number | null = null
-    let hasConnectedOnce = false
-    const scheduleUpdate = () => {
-      if (timer !== null) return
-      timer = window.setTimeout(() => {
-        timer = null
-        onUpdateRef.current()
-      }, debounceMs)
-    }
-
-    const source = new EventSource(url)
+    const source = new EventSource('/api/events/stream')
+    const timers = new Map<string, number>()
 
     source.onopen = () => {
       setConnected(true)
-      if (hasConnectedOnce) {
-        // Re-sync state missed while disconnected.
-        onUpdateRef.current()
-      }
-      hasConnectedOnce = true
+      handlersRef.current.connect()
     }
+    source.onerror = () => setConnected(false)
 
-    source.addEventListener('events', () => {
-      scheduleUpdate()
-    })
-
-    source.addEventListener('model', () => {
-      onModelUpdateRef.current?.()
-    })
-
-    source.onerror = () => {
-      setConnected(false)
+    for (const type of ['events', 'monitor', 'settings'] as const) {
+      source.addEventListener(type, () => {
+        if (timers.has(type)) return
+        timers.set(type, window.setTimeout(() => {
+          timers.delete(type)
+          handlersRef.current[type]()
+        }, 120))
+      })
     }
 
     return () => {
-      setConnected(false)
-      if (timer !== null) {
-        window.clearTimeout(timer)
-      }
+      for (const timer of timers.values()) window.clearTimeout(timer)
       source.close()
     }
-  }, [url, debounceMs, enabled])
+  }, [])
 
   return { connected }
 }

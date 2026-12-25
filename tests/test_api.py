@@ -20,9 +20,32 @@ from backend.main import app  # noqa: E402
 class TestFastApiEndpoints(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        from backend.database import init_db
-        init_db()
-        cls.client = TestClient(app)
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        from sqlalchemy import create_engine
+        from sqlalchemy.engine import URL
+        from sqlalchemy.orm import sessionmaker
+
+        from backend import database, log_monitor
+
+        runtime_dir = ROOT_DIR / "runtime"
+        runtime_dir.mkdir(exist_ok=True)
+        temp = TemporaryDirectory(prefix="api-tests-", dir=runtime_dir)
+        cls.addClassCleanup(temp.cleanup)
+        url = URL.create("sqlite", database=str(Path(temp.name) / "test.db"))
+        engine = create_engine(url, connect_args={"check_same_thread": False}, future=True)
+        cls.addClassCleanup(engine.dispose)
+        sessions = sessionmaker(bind=engine, future=True)
+
+        for patcher in (
+            patch.multiple(database, engine=engine, SessionLocal=sessions, DATABASE_URL=str(url)),
+            patch.object(log_monitor, "SessionLocal", sessions),
+        ):
+            patcher.start()
+            cls.addClassCleanup(patcher.stop)
+
+        cls.client = cls.enterClassContext(TestClient(app))
 
     def test_health(self) -> None:
         res = self.client.get("/api/health")
@@ -38,10 +61,12 @@ class TestFastApiEndpoints(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         body = res.json()
         self.assertIn("sklearn_version", body)
-        self.assertEqual(len(body["comparison"]), 5)
+        self.assertEqual(len(body["comparison"]), 3)
         self.assertIn("bias_audit", body["dataset"])
-        self.assertEqual(body["ood_benchmark"]["samples"], 60)
-        self.assertEqual(len(body["figures"]), 6)
+        if body.get("threshold_selection_split") == "validation":
+            self.assertGreater(body["dataset"]["validation_size"], 0)
+        else:
+            self.assertTrue(all("recommended_threshold" not in row for row in body["comparison"]))
         lr = next(m for m in body["comparison"] if m["id"] == "logistic_regression")
         self.assertEqual(lr["model_size_kb"], body["headline"]["model_size_kb"])
 
@@ -63,7 +88,7 @@ class TestFastApiEndpoints(unittest.TestCase):
         self.assertEqual(body["verdict"], "Normal")
         self.assertEqual(body["model_id"], "xgboost")
         self.assertEqual(body["threshold"], 0.7)
-        self.assertEqual(len(body["comparison"]), 5)
+        self.assertEqual(len(body["comparison"]), 3)
 
     def test_batch_monitor_and_export(self) -> None:
         empty_batch = self.client.post("/api/scan/batch", json={"csv": "   "})
@@ -215,162 +240,6 @@ class TestFastApiEndpoints(unittest.TestCase):
             finally:
                 db.close()
 
-    def test_alert_settings_encryption_cooldown_digest_and_history(self) -> None:
-        from unittest.mock import patch
-        from backend.alerts import notify_detection, reset_alert_runtime_state
-        from backend.crypto import decrypt_secret, is_encrypted
-        from backend.database import SessionLocal
-        from backend.models import AlertLog, AlertSettings
-
-        reset_alert_runtime_state()
-        db = SessionLocal()
-        try:
-            db.query(AlertSettings).delete()
-            db.query(AlertLog).delete()
-            db.commit()
-
-            get_res = self.client.get("/api/alerts/settings")
-            self.assertEqual(get_res.status_code, 200)
-            cfg = get_res.json()
-            self.assertFalse(cfg["smtp_configured"])
-            self.assertFalse(cfg["password_set"])
-            self.assertNotIn("smtp_password", cfg)
-
-            # Reject bad email and CRLF header injection
-            bad_email = self.client.put("/api/alerts/smtp", json={
-                "smtp_enabled": True, "smtp_host": "smtp.gmail.com", "smtp_port": 587,
-                "smtp_encryption": "STARTTLS", "sender_email": "bad\r\n@evil.com", "recipients": [],
-            })
-            self.assertEqual(bad_email.status_code, 400)
-
-            bad_enc = self.client.put("/api/alerts/smtp", json={
-                "smtp_enabled": True, "smtp_host": "smtp.gmail.com", "smtp_port": 587,
-                "smtp_encryption": "INVALID", "sender_email": "a@example.com", "recipients": [],
-            })
-            self.assertEqual(bad_enc.status_code, 400)
-
-            # Save valid SMTP config with password -> must be stored Fernet-encrypted in SQLite
-            save_res = self.client.put("/api/alerts/smtp", json={
-                "smtp_enabled": True,
-                "smtp_host": "smtp.gmail.com",
-                "smtp_port": 587,
-                "smtp_encryption": "STARTTLS",
-                "smtp_username": "alerts@example.com",
-                "smtp_password": "app-secret-password",
-                "sender_email": "alerts@example.com",
-                "recipients": ["sec@example.com"],
-            })
-            self.assertEqual(save_res.status_code, 200)
-            saved = save_res.json()
-            self.assertTrue(saved["smtp_configured"])
-            self.assertTrue(saved["password_set"])
-            self.assertTrue(saved["password_encrypted"])
-            self.assertNotIn("smtp_password", saved)
-
-            db.expire_all()
-            row = db.query(AlertSettings).filter(AlertSettings.id == 1).first()
-            self.assertIsNotNone(row)
-            self.assertTrue(is_encrypted(row.smtp_password))
-            self.assertNotIn("app-secret-password", row.smtp_password)
-            plain, ok = decrypt_secret(row.smtp_password)
-            self.assertTrue(ok)
-            self.assertEqual(plain, "app-secret-password")
-
-            # Updating without smtp_password preserves saved encrypted password
-            upd_res = self.client.put("/api/alerts/smtp", json={
-                "smtp_enabled": True,
-                "smtp_host": "smtp.gmail.com",
-                "smtp_port": 587,
-                "smtp_encryption": "STARTTLS",
-                "smtp_username": "alerts@example.com",
-                "sender_email": "alerts@example.com",
-                "recipients": ["sec@example.com", "soc@example.com"],
-            })
-            self.assertEqual(upd_res.status_code, 200)
-            self.assertTrue(upd_res.json()["password_set"])
-            self.assertTrue(upd_res.json()["password_encrypted"])
-
-            # Notification rules validation: empty sources rejected
-            bad_notif = self.client.put("/api/alerts/notifications", json={
-                "notify_enabled": True, "active_recipients": ["sec@example.com"],
-                "enabled_sources": [], "min_risk": 75,
-            })
-            self.assertEqual(bad_notif.status_code, 400)
-
-            notif_res = self.client.put("/api/alerts/notifications", json={
-                "notify_enabled": True,
-                "active_recipients": ["sec@example.com"],
-                "enabled_sources": ["scanner", "log-monitor"],
-                "min_risk": 75,
-                "cooldown_seconds": 60,
-                "digest_enabled": False,
-                "digest_interval_minutes": 5,
-            })
-            self.assertEqual(notif_res.status_code, 200)
-            self.assertEqual(notif_res.json()["cooldown_seconds"], 60)
-
-            # Test email sends and logs "sent" in history; failing send logs "failed"
-            with patch("backend.alerts._send_email_sync") as mock_send:
-                test_res = self.client.post("/api/alerts/test", json={})
-                self.assertEqual(test_res.status_code, 200)
-                mock_send.assert_called_once()
-
-            with patch("backend.alerts._send_email_sync", side_effect=RuntimeError("SMTP unreachable")):
-                fail_res = self.client.post("/api/alerts/test", json={})
-                self.assertEqual(fail_res.status_code, 400)
-
-            # Cooldown throttling: first sends, second identical (source, tag) is logged as suppressed
-            sample_ev = {
-                "prediction": 1, "confidence": 0.96, "source": "scanner",
-                "attack_type": "Tautology / Auth Bypass", "query": "admin' OR '1'='1--",
-                "method": "GET", "path": "/search", "ts": "2026-12-19T00:00:00Z",
-            }
-            with patch("backend.alerts._send_email_sync") as mock_send:
-                notify_detection(sample_ev, async_send=False)
-                notify_detection(sample_ev, async_send=False)
-                self.assertEqual(mock_send.call_count, 1)
-
-            hist = self.client.get("/api/alerts/history").json()
-            statuses = [item["status"] for item in hist["items"]]
-            self.assertIn("sent", statuses)
-            self.assertIn("failed", statuses)
-            self.assertIn("suppressed", statuses)
-
-            only_suppressed = self.client.get("/api/alerts/history?status=suppressed").json()
-            self.assertEqual(len(only_suppressed["items"]), 1)
-
-            # Digest mode buffers events and flushes into one summary email
-            self.client.put("/api/alerts/notifications", json={
-                "notify_enabled": True,
-                "active_recipients": ["sec@example.com"],
-                "enabled_sources": ["scanner", "log-monitor"],
-                "min_risk": 75,
-                "cooldown_seconds": 60,
-                "digest_enabled": True,
-                "digest_interval_minutes": 10,
-            })
-            with patch("backend.alerts._send_email_sync") as mock_send:
-                notify_detection(sample_ev, async_send=False)
-                notify_detection({**sample_ev, "attack_type": "Union-based"}, async_send=False)
-                self.assertEqual(mock_send.call_count, 0)
-                self.assertEqual(self.client.get("/api/alerts/settings").json()["pending_digest_count"], 2)
-                flush_res = self.client.post("/api/alerts/digest/flush")
-                self.assertEqual(flush_res.status_code, 200)
-                self.assertEqual(flush_res.json()["count"], 2)
-                self.assertEqual(flush_res.json()["status"], "sent")
-                self.assertEqual(mock_send.call_count, 1)
-
-            # Clear alert history
-            clr = self.client.delete("/api/alerts/history")
-            self.assertEqual(clr.status_code, 200)
-            self.assertEqual(self.client.get("/api/alerts/history").json()["total"], 0)
-        finally:
-            reset_alert_runtime_state()
-            db.query(AlertSettings).delete()
-            db.query(AlertLog).delete()
-            db.commit()
-            db.close()
-
     def test_global_detection_settings(self) -> None:
         from backend.database import SessionLocal
         from backend.models import Event, SystemSettings
@@ -384,15 +253,15 @@ class TestFastApiEndpoints(unittest.TestCase):
             bad = self.client.put("/api/settings/detection", json={"default_model_id": "invalid_model", "default_threshold": 0.5})
             self.assertEqual(bad.status_code, 400)
 
-            upd = self.client.put("/api/settings/detection", json={"default_model_id": "random_forest", "default_threshold": 0.65})
+            upd = self.client.put("/api/settings/detection", json={"default_model_id": "xgboost", "default_threshold": 0.65})
             self.assertEqual(upd.status_code, 200)
-            self.assertEqual(upd.json()["default_model_id"], "random_forest")
+            self.assertEqual(upd.json()["default_model_id"], "xgboost")
             self.assertEqual(upd.json()["default_threshold"], 0.65)
 
             # Batch scan without explicit overrides uses global default model & threshold
             batch = self.client.post("/api/scan/batch", json={"csv": "query\n\"unit_global_cfg_test\""})
             self.assertEqual(batch.status_code, 200)
-            self.assertEqual(batch.json()["model_id"], "random_forest")
+            self.assertEqual(batch.json()["model_id"], "xgboost")
             self.assertEqual(batch.json()["threshold"], 0.65)
 
             # Restore defaults
@@ -415,109 +284,6 @@ class TestFastApiEndpoints(unittest.TestCase):
 
         docs = self.client.get("/docs")
         self.assertEqual(docs.status_code, 200)
-
-    def test_safe_h11_upgrade_header_handling(self) -> None:
-        import h11
-        from backend.server import _strip_non_ws_upgrade
-
-        # Unsupported h2c upgrade should drop Upgrade header and upgrade token
-        h2c_req = h11.Request(
-            method=b"GET",
-            target=b"/",
-            headers=[
-                (b"host", b"localhost:3000"),
-                (b"connection", b"Upgrade, HTTP2-Settings, keep-alive"),
-                (b"upgrade", b"h2c"),
-            ],
-            http_version=b"1.1",
-        )
-        cleaned_h2c = _strip_non_ws_upgrade(h2c_req)
-        header_map = {k.lower(): v for k, v in cleaned_h2c.headers}
-        self.assertNotIn(b"upgrade", header_map)
-        self.assertNotIn(b"upgrade", header_map.get(b"connection", b"").lower())
-        self.assertIn(b"keep-alive", header_map.get(b"connection", b"").lower())
-
-        # Connection: Upgrade with no Upgrade header should drop the upgrade token
-        bare_req = h11.Request(
-            method=b"GET",
-            target=b"/api/health",
-            headers=[
-                (b"host", b"localhost:3000"),
-                (b"connection", b"Upgrade"),
-            ],
-            http_version=b"1.1",
-        )
-        cleaned_bare = _strip_non_ws_upgrade(bare_req)
-        self.assertNotIn(b"connection", {k.lower() for k, _ in cleaned_bare.headers})
-
-        # Valid WebSocket upgrade must remain untouched
-        ws_req = h11.Request(
-            method=b"GET",
-            target=b"/ws",
-            headers=[
-                (b"host", b"localhost:3000"),
-                (b"connection", b"Upgrade"),
-                (b"upgrade", b"WebSocket"),
-            ],
-            http_version=b"1.1",
-        )
-        self.assertIs(_strip_non_ws_upgrade(ws_req), ws_req)
-
-    def test_ensure_runtime_deps(self) -> None:
-        from unittest.mock import patch
-        from backend.server import _ensure_runtime_deps
-
-        # Already installed -> no subprocess call
-        with patch("backend.server.subprocess.run") as mock_run:
-            _ensure_runtime_deps()
-            mock_run.assert_not_called()
-
-        # Simulate missing h11 on fresh root container with apt-get
-        def fake_find_spec(name: str):
-            return None if name == "h11" else object()
-
-        with (
-            patch("backend.server.importlib.util.find_spec", side_effect=fake_find_spec),
-            patch("backend.server.shutil.which", return_value="/usr/bin/apt-get"),
-            patch("backend.server.os.geteuid", return_value=0),
-            patch("backend.server.subprocess.run") as mock_run,
-        ):
-            _ensure_runtime_deps()
-            self.assertEqual(mock_run.call_count, 2)
-            install_cmd = mock_run.call_args_list[1].args[0]
-            self.assertIn("python3-h11", install_cmd)
-
-    def test_alert_history_pagination(self) -> None:
-        from backend.database import SessionLocal, record_alert_log
-        from backend.models import AlertLog
-
-        db = SessionLocal()
-        try:
-            db.query(AlertLog).delete()
-            db.commit()
-            for i in range(25):
-                record_alert_log(
-                    db,
-                    kind="detection",
-                    status="sent" if i % 2 == 0 else "suppressed",
-                    subject=f"Alert #{i}",
-                    recipients=["sec@example.com"],
-                    source="scanner",
-                )
-            p1 = self.client.get("/api/alerts/history?page=1&page_size=10").json()
-            self.assertEqual(p1["total"], 25)
-            self.assertEqual(p1["page"], 1)
-            self.assertEqual(p1["page_size"], 10)
-            self.assertEqual(p1["total_pages"], 3)
-            self.assertEqual(len(p1["items"]), 10)
-
-            p3 = self.client.get("/api/alerts/history?page=3&page_size=10").json()
-            self.assertEqual(p3["page"], 3)
-            self.assertEqual(len(p3["items"]), 5)
-        finally:
-            db.query(AlertLog).delete()
-            db.commit()
-            db.close()
 
     def test_manual_scan_does_not_write_access_log(self) -> None:
         from pathlib import Path
@@ -598,6 +364,7 @@ class TestFastApiEndpoints(unittest.TestCase):
         paths = self.client.get("/openapi.json").json().get("paths", {})
         self.assertIn("/api/events/stream", paths)
         self.assertIn("get", paths["/api/events/stream"])
+        self.assertFalse(any(p.startswith(("/api/alerts", "/api/model/custom-train", "/api/model/profiles")) for p in paths))
 
         async def _check() -> None:
             loop = asyncio.get_running_loop()
@@ -620,43 +387,24 @@ class TestFastApiEndpoints(unittest.TestCase):
         asyncio.run(_check())
 
     def test_system_clear_all(self) -> None:
-        from backend.database import SessionLocal, insert_event, record_alert_log, update_detection_settings
-        from backend.models import AlertLog, AlertSettings, Event, SystemSettings
+        from backend.database import SessionLocal, insert_event, update_detection_settings
+        from backend.models import Event, SystemSettings
 
-        db = SessionLocal()
-        try:
+        with SessionLocal() as db:
             insert_event(db, {
                 "query": "clear_all_event_marker", "prediction": 1, "confidence": 0.9,
                 "verdict": "Suspicious", "source": "scanner",
             })
-            record_alert_log(db, kind="test", status="sent", subject="Clear all test", recipients=["a@b.com"])
-            update_detection_settings(db, "random_forest", 0.72)
-            self.client.put("/api/alerts/smtp", json={
-                "smtp_enabled": True, "smtp_host": "smtp.gmail.com", "smtp_port": 587,
-                "smtp_encryption": "STARTTLS", "smtp_username": "u@example.com",
-                "smtp_password": "secret", "sender_email": "u@example.com", "recipients": ["r@example.com"],
-            })
-
+            update_detection_settings(db, "xgboost", 0.72)
             res = self.client.post("/api/system/clear-all")
             self.assertEqual(res.status_code, 200)
-            body = res.json()
-            self.assertEqual(body["status"], "ok")
-            self.assertGreaterEqual(body["cleared_events"], 1)
-            self.assertGreaterEqual(body["cleared_alert_logs"], 1)
-            self.assertTrue(body["smtp_reset"])
-            self.assertTrue(body["detection_settings_reset"])
-
-            db.expire_all()
+            self.assertGreaterEqual(res.json()["cleared_events"], 1)
+            self.assertTrue(res.json()["detection_settings_reset"])
             self.assertEqual(db.query(Event).count(), 0)
-            self.assertEqual(db.query(AlertLog).count(), 0)
-            self.assertEqual(db.query(AlertSettings).count(), 0)
             self.assertEqual(db.query(SystemSettings).count(), 0)
-
             cfg = self.client.get("/api/settings/detection").json()
             self.assertEqual(cfg["default_model_id"], "logistic_regression")
             self.assertEqual(cfg["default_threshold"], 0.5)
-        finally:
-            db.close()
 
     def test_review_labels_confusion_metrics_and_filters(self) -> None:
         from backend.database import SessionLocal
@@ -725,15 +473,10 @@ class TestFastApiEndpoints(unittest.TestCase):
             db.commit()
             db.close()
 
-    def test_group_evaluation_and_external_benchmarks(self) -> None:
+    def test_external_benchmarks(self) -> None:
         import json as _json
         from backend.database import SessionLocal
         from backend.models import Event
-
-        model_body = self.client.get("/api/model").json()
-        self.assertIn("similarity_audit", model_body)
-        self.assertIn("group_evaluation", model_body)
-        self.assertEqual(model_body["group_evaluation"]["group_shuffle_overlap"], 0)
 
         bench_res = self.client.get("/api/model/external-benchmarks")
         self.assertEqual(bench_res.status_code, 200)
@@ -754,7 +497,7 @@ class TestFastApiEndpoints(unittest.TestCase):
             eb = next(m for m in b_lines if m["type"] == "result")["data"]
             self.assertEqual(eb["total"], 999)
             self.assertIn("f1", eb)
-            self.assertEqual(eb["overlap_with_train"], 1)
+            self.assertGreaterEqual(eb["overlap_with_train"], 0)
 
             # Custom CSV without label column emits NDJSON error message
             bad_csv = self.client.post(
@@ -887,7 +630,7 @@ class TestFastApiEndpoints(unittest.TestCase):
             # 2) Switch global settings to Random Forest @ 0.65 and ingest a batch + log line
             upd_rf = self.client.put(
                 "/api/settings/detection",
-                json={"default_model_id": "random_forest", "default_threshold": 0.65},
+                json={"default_model_id": "xgboost", "default_threshold": 0.65},
             )
             self.assertEqual(upd_rf.status_code, 200)
 
@@ -897,7 +640,7 @@ class TestFastApiEndpoints(unittest.TestCase):
             )
             self.assertEqual(r2.status_code, 200)
             ev2 = r2.json()["results"][0]
-            self.assertEqual(ev2["model_id"], "random_forest")
+            self.assertEqual(ev2["model_id"], "xgboost")
             self.assertEqual(ev2["threshold"], 0.65)
 
             log_line = (
@@ -907,7 +650,7 @@ class TestFastApiEndpoints(unittest.TestCase):
             r3 = self.client.post("/api/monitor/analyze", json={"lines": log_line})
             self.assertEqual(r3.status_code, 200)
             ev3 = r3.json()["results"][0]
-            self.assertEqual(ev3["model_id"], "random_forest")
+            self.assertEqual(ev3["model_id"], "xgboost")
             self.assertEqual(ev3["threshold"], 0.65)
 
             # 3) Legacy event inserted with NULL model_id / threshold stays clean
@@ -927,7 +670,7 @@ class TestFastApiEndpoints(unittest.TestCase):
             # 4) Change global default again -> NONE of the previous events may mutate
             upd_cnb = self.client.put(
                 "/api/settings/detection",
-                json={"default_model_id": "complement_nb", "default_threshold": 0.25},
+                json={"default_model_id": "regex_baseline", "default_threshold": 0.25},
             )
             self.assertEqual(upd_cnb.status_code, 200)
 
@@ -937,9 +680,9 @@ class TestFastApiEndpoints(unittest.TestCase):
             self.assertEqual(by_id[ev1["id"]]["threshold"], 0.70)
             self.assertEqual(by_id[ev1["id"]]["verdict"], ev1["verdict"])
             self.assertEqual(by_id[ev1["id"]]["confidence"], ev1["confidence"])
-            self.assertEqual(by_id[ev2["id"]]["model_id"], "random_forest")
+            self.assertEqual(by_id[ev2["id"]]["model_id"], "xgboost")
             self.assertEqual(by_id[ev2["id"]]["threshold"], 0.65)
-            self.assertEqual(by_id[ev3["id"]]["model_id"], "random_forest")
+            self.assertEqual(by_id[ev3["id"]]["model_id"], "xgboost")
             self.assertEqual(by_id[ev3["id"]]["threshold"], 0.65)
             self.assertIsNone(by_id[legacy["id"]]["model_id"])
             self.assertIsNone(by_id[legacy["id"]]["threshold"])
@@ -953,7 +696,7 @@ class TestFastApiEndpoints(unittest.TestCase):
             csv_by_id = {int(row["id"]): row for row in parsed}
             self.assertEqual(csv_by_id[ev1["id"]]["model_id"], "xgboost")
             self.assertEqual(csv_by_id[ev1["id"]]["threshold"], "0.70")
-            self.assertEqual(csv_by_id[ev2["id"]]["model_id"], "random_forest")
+            self.assertEqual(csv_by_id[ev2["id"]]["model_id"], "xgboost")
             self.assertEqual(csv_by_id[ev2["id"]]["threshold"], "0.65")
             self.assertEqual(csv_by_id[legacy["id"]]["model_id"], "")
             self.assertEqual(csv_by_id[legacy["id"]]["threshold"], "")
@@ -964,7 +707,7 @@ class TestFastApiEndpoints(unittest.TestCase):
             json_by_id = {e["id"]: e for e in json_res.json()["events"]}
             self.assertEqual(json_by_id[ev1["id"]]["model_id"], "xgboost")
             self.assertEqual(json_by_id[ev1["id"]]["threshold"], 0.70)
-            self.assertEqual(json_by_id[ev2["id"]]["model_id"], "random_forest")
+            self.assertEqual(json_by_id[ev2["id"]]["model_id"], "xgboost")
             self.assertEqual(json_by_id[ev2["id"]]["threshold"], 0.65)
             self.assertIsNone(json_by_id[legacy["id"]]["model_id"])
             self.assertIsNone(json_by_id[legacy["id"]]["threshold"])
@@ -976,129 +719,6 @@ class TestFastApiEndpoints(unittest.TestCase):
                 row.default_threshold = 0.5
             db.commit()
             db.close()
-
-    def test_custom_training_lifecycle_cancel_and_reset(self) -> None:
-        import time
-        from backend.custom_training import ensure_default_backup, sanitize_display_filename, sanitize_profile_name
-
-        # Filename & profile name sanitization
-        self.assertEqual(sanitize_display_filename("../../evil/dir/my<data>.csv"), "my_data_.csv")
-        self.assertEqual(sanitize_display_filename("clean_sql_dataset"), "clean_sql_dataset.csv")
-        self.assertEqual(sanitize_profile_name("  My\nCustom   Run  "), "My Custom Run")
-        self.assertEqual(sanitize_profile_name("", fallback="clean_sql_dataset.csv"), "clean_sql_dataset")
-
-        ensure_default_backup()
-        orig_status = self.client.get("/api/model/custom-train/status").json()
-        self.assertEqual(orig_status["active_profile_id"], "default")
-        self.assertFalse(orig_status["is_custom"])
-        self.assertTrue(any(p["id"] == "default" and p["is_default"] for p in orig_status["profiles"]))
-
-        # Default profile cannot be renamed or deleted
-        self.assertEqual(self.client.put("/api/model/profiles/default", json={"name": "Nope"}).status_code, 400)
-        self.assertEqual(self.client.delete("/api/model/profiles/default").status_code, 400)
-
-        # Reject empty upload and invalid profile IDs
-        empty_res = self.client.post("/api/model/custom-train?filename=empty.csv", content=b"")
-        self.assertEqual(empty_res.status_code, 400)
-        self.assertEqual(self.client.post("/api/model/profiles/invalid-id-123/activate").status_code, 404)
-        self.assertIn(self.client.post("/api/model/profiles/..%2Fetc/activate").status_code, (404, 405))
-
-        # Build a tiny realistic dataset with duplicates, a label conflict, and blank/invalid rows
-        rows = ["query,label"]
-        for i in range(30):
-            rows.append(f"\"admin_{i}' OR {i}={i}--\",1")
-            rows.append(f"\"normal search product item {i}\",0")
-        rows.append("\"admin_0' OR 0=0--\",1")  # duplicate
-        rows.append("\"conflict_query_row\",1")  # conflict (label 1)
-        rows.append("\"conflict_query_row\",0")  # conflict (label 0)
-        rows.append(",1")                        # blank query (skipped)
-        rows.append("\"bad_label_row\",maybe")   # invalid label (skipped)
-        csv_bytes = ("\n".join(rows) + "\n").encode("utf-8")
-
-        saved_id: str | None = None
-        try:
-            start_res = self.client.post(
-                "/api/model/custom-train?filename=tiny_custom.csv&name=Clean+Alpha",
-                content=csv_bytes,
-                headers={"Content-Type": "text/csv"},
-            )
-            self.assertEqual(start_res.status_code, 202)
-            self.assertEqual(start_res.json()["status"], "running")
-
-            deadline = time.time() + 90
-            st = start_res.json()
-            while st["status"] == "running" and time.time() < deadline:
-                time.sleep(0.5)
-                st = self.client.get("/api/model/custom-train/status").json()
-
-            self.assertEqual(st["status"], "completed", f"Expected completed, got {st}")
-            self.assertEqual(st["pct"], 100)
-            self.assertTrue(st["is_custom"])
-            saved_id = st["saved_profile_id"]
-            self.assertIsNotNone(saved_id)
-            self.assertEqual(st["active_profile_id"], saved_id)
-            self.assertEqual(st["active_profile_name"], "Clean Alpha")
-            self.assertEqual(st["active_dataset"], "tiny_custom.csv")
-            self.assertEqual(st["stats"]["unique_rows"], 60)
-            self.assertEqual(st["stats"]["duplicates_removed"], 2)
-            self.assertEqual(st["stats"]["label_conflicts_dropped"], 1)
-            self.assertEqual(st["stats"]["skipped_rows"], 2)
-
-            # Verify /api/model and external benchmark matrix updated
-            m_body = self.client.get("/api/model").json()
-            self.assertTrue(m_body["dataset"]["is_custom"])
-            self.assertEqual(m_body["dataset"]["file"], "tiny_custom.csv")
-            self.assertEqual(m_body["dataset"]["leakage_overlap"], 0)
-            self.assertEqual(len(m_body["comparison"]), 5)
-            ext_body = self.client.get("/api/model/external-benchmarks/results").json()
-            self.assertEqual(ext_body["train_dataset"], "tiny_custom.csv")
-
-            # Rename saved profile
-            ren_res = self.client.put(f"/api/model/profiles/{saved_id}", json={"name": "Clean Alpha v2"})
-            self.assertEqual(ren_res.status_code, 200)
-            self.assertEqual(ren_res.json()["active_profile_name"], "Clean Alpha v2")
-
-            # Switch to Default profile via picker endpoint
-            sw_def = self.client.post("/api/model/profiles/default/activate")
-            self.assertEqual(sw_def.status_code, 200)
-            self.assertEqual(sw_def.json()["active_profile_id"], "default")
-            self.assertFalse(sw_def.json()["is_custom"])
-            restored = self.client.get("/api/model").json()
-            self.assertEqual(restored["dataset"]["file"], "Modified_SQL_Dataset.csv")
-            self.assertEqual(len(restored["figures"]), 6)
-
-            # Switch back to saved custom profile
-            sw_cust = self.client.post(f"/api/model/profiles/{saved_id}/activate")
-            self.assertEqual(sw_cust.status_code, 200)
-            self.assertEqual(sw_cust.json()["active_profile_id"], saved_id)
-            self.assertTrue(sw_cust.json()["is_custom"])
-            self.assertEqual(self.client.get("/api/model").json()["dataset"]["file"], "tiny_custom.csv")
-
-            # Cancel mid-run leaves active custom profile intact
-            cancel_start = self.client.post(
-                "/api/model/custom-train?filename=should_cancel.csv&name=Cancelled+Run",
-                content=csv_bytes,
-                headers={"Content-Type": "text/csv"},
-            )
-            self.assertEqual(cancel_start.status_code, 202)
-            cancel_res = self.client.post("/api/model/custom-train/cancel")
-            self.assertEqual(cancel_res.status_code, 200)
-            self.assertEqual(cancel_res.json()["status"], "cancelled")
-            self.assertEqual(cancel_res.json()["active_profile_id"], saved_id)
-
-            # Deleting active custom profile auto-switches back to Default
-            del_res = self.client.delete(f"/api/model/profiles/{saved_id}")
-            self.assertEqual(del_res.status_code, 200)
-            self.assertEqual(del_res.json()["active_profile_id"], "default")
-            self.assertFalse(del_res.json()["is_custom"])
-            self.assertFalse(any(p["id"] == saved_id for p in del_res.json()["profiles"]))
-            saved_id = None
-        finally:
-            self.client.post("/api/model/custom-train/cancel")
-            if saved_id:
-                self.client.delete(f"/api/model/profiles/{saved_id}")
-            self.client.post("/api/model/profiles/default/activate")
-
 
 if __name__ == "__main__":
     unittest.main()

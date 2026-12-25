@@ -7,9 +7,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend.custom_training import ensure_default_backup
 from backend.database import init_db
-from backend.routers import alerts, detection, events, model_eval, model_train, system
+from backend.routers import detection, events, model_eval, system
 from backend.routers.system import VERSION
 from ml.detect import VECTORIZER_PATH, _load_bundle
 
@@ -26,15 +25,12 @@ app.include_router(system.router)
 app.include_router(detection.router)
 app.include_router(events.router)
 app.include_router(model_eval.router)
-app.include_router(model_train.router)
-app.include_router(alerts.router)
 
 
 @app.on_event("startup")
 def on_startup() -> None:
     init_db()
     if VECTORIZER_PATH.exists():
-        ensure_default_backup()
         _load_bundle()
 
 

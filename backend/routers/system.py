@@ -7,7 +7,6 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
-from backend.alerts import reset_alert_runtime_state
 from backend.csv_utils import read_metrics_json
 from backend.database import (
     clear_all_data,
@@ -71,7 +70,6 @@ def system_clear_all(db: Session = Depends(get_db)) -> dict[str, Any]:
     monitor_was_running = monitor.running
     if monitor_was_running:
         monitor.stop()
-    reset_alert_runtime_state()
     cleared = clear_all_data(db)
     return {
         "status": "ok",

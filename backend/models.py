@@ -4,73 +4,10 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from sqlalchemy import Boolean, Column, Float, Index, Integer, String, Text
+from sqlalchemy import Column, Float, Index, Integer, String, Text
 from sqlalchemy.orm import declarative_base
 
 Base = declarative_base()
-
-
-class AlertSettings(Base):
-    __tablename__ = "alert_settings"
-
-    id = Column(Integer, primary_key=True, default=1)
-    # Email Notifications (alert rules)
-    notify_enabled = Column(Boolean, nullable=False, default=False)
-    active_recipients_json = Column(Text, nullable=False, default="[]")
-    enabled_sources_json = Column(Text, nullable=False, default='["scanner","csv-batch","log-import","log-monitor"]')
-    min_risk = Column(Integer, nullable=False, default=50)
-    # Anti-spam cooldown & digest aggregation
-    cooldown_seconds = Column(Integer, nullable=False, default=60)
-    digest_enabled = Column(Boolean, nullable=False, default=False)
-    digest_interval_minutes = Column(Integer, nullable=False, default=5)
-    # Email (SMTP) connection
-    smtp_enabled = Column(Boolean, nullable=False, default=False)
-    smtp_host = Column(String, nullable=False, default="smtp.gmail.com")
-    smtp_port = Column(Integer, nullable=False, default=587)
-    smtp_encryption = Column(String, nullable=False, default="STARTTLS")
-    smtp_username = Column(String, nullable=False, default="")
-    smtp_password = Column(Text, nullable=False, default="")  # stored Fernet-encrypted with enc:: prefix
-    sender_email = Column(String, nullable=False, default="")
-    recipients_json = Column(Text, nullable=False, default="[]")
-
-
-class AlertLog(Base):
-    __tablename__ = "alert_logs"
-    __table_args__ = (
-        Index("idx_alert_logs_ts", "ts"),
-        Index("idx_alert_logs_status", "status"),
-    )
-
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    ts = Column(String, nullable=False)
-    kind = Column(String, nullable=False, default="detection")  # detection | batch_summary | digest | test
-    source = Column(String, nullable=True)
-    recipients_json = Column(Text, nullable=False, default="[]")
-    subject = Column(String, nullable=False, default="")
-    risk_pct = Column(Float, nullable=True)
-    event_count = Column(Integer, nullable=False, default=1)
-    status = Column(String, nullable=False)  # sent | failed | suppressed
-    error = Column(Text, nullable=True)
-
-    def to_dict(self) -> dict[str, Any]:
-        try:
-            recipients = json.loads(self.recipients_json or "[]")
-            if not isinstance(recipients, list):
-                recipients = []
-        except (TypeError, ValueError):
-            recipients = []
-        return {
-            "id": int(self.id),
-            "ts": self.ts,
-            "kind": self.kind,
-            "source": self.source,
-            "recipients": [str(r) for r in recipients],
-            "subject": self.subject,
-            "risk_pct": float(self.risk_pct) if self.risk_pct is not None else None,
-            "event_count": int(self.event_count or 1),
-            "status": self.status,
-            "error": self.error,
-        }
 
 
 class SystemSettings(Base):

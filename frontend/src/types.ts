@@ -137,6 +137,7 @@ export interface ModelComparisonRow {
   id: string
   name: string
   type: string
+  test_at_recommended_threshold?: { f1: number; recall: number; fpr: number; confusion_matrix: ConfusionMatrix }
   is_deployed: boolean
   accuracy: number
   precision: number
@@ -200,7 +201,7 @@ export interface AblationVariant {
     fpr: number
     samples: number
     confusion_matrix: ConfusionMatrix
-    by_category: Record<string, { total: number; correct: number; accuracy: number }>
+    by_category?: Record<string, { total: number; correct: number; accuracy: number }>
   }
 }
 
@@ -379,6 +380,7 @@ export interface ExternalEvalResponse {
 
 export interface ModelResponse {
   generated_at?: string
+  threshold_selection_split?: 'validation'
   python_version?: string
   sklearn_version?: string
   engine_note?: string
@@ -403,7 +405,6 @@ export interface ModelResponse {
   }
   dataset?: {
     file: string
-    is_custom?: boolean
     raw_rows: number
     unique_rows: number
     duplicates_removed: number
@@ -412,6 +413,9 @@ export interface ModelResponse {
     positive_rows: number
     negative_rows: number
     train_size: number
+    validation_size?: number
+    template_overlap?: number
+    split_method?: string
     test_size: number
     leakage_overlap: number
     bias_audit?: {
@@ -431,7 +435,7 @@ export interface ModelResponse {
     latency_ms: number
     model_size_kb: number
   }
-  experiment_1: {
+  experiment_1?: {
     accuracy: number
     precision: number
     recall: number
@@ -452,7 +456,6 @@ export interface ModelResponse {
     applied_to?: string
     external_overlap?: number
   }
-  cross_validation?: Record<string, CvModelSummary>
   similarity_audit?: SimilarityAudit
   group_evaluation?: GroupEvaluation
   threshold_tuning?: ThresholdRow[]
@@ -511,55 +514,9 @@ export interface StatsResponse {
   model?: ModelResponse['headline']
 }
 
-export interface AlertSettings {
-  notify_enabled: boolean
-  active_recipients: string[]
-  enabled_sources: string[]
-  min_risk: number
-  cooldown_seconds: number
-  digest_enabled: boolean
-  digest_interval_minutes: number
-  pending_digest_count: number
-  smtp_enabled: boolean
-  smtp_configured: boolean
-  smtp_host: string
-  smtp_port: number
-  smtp_encryption: 'STARTTLS' | 'SSL/TLS' | 'None' | string
-  smtp_username: string
-  password_set: boolean
-  password_encrypted: boolean
-  password_decrypt_error?: boolean
-  sender_email: string
-  recipients: string[]
-  available_sources: string[]
-}
-
-export interface AlertLogItem {
-  id: number
-  ts: string
-  kind: 'detection' | 'batch_summary' | 'digest' | 'test' | string
-  source: string | null
-  recipients: string[]
-  subject: string
-  risk_pct: number | null
-  event_count: number
-  status: 'sent' | 'failed' | 'suppressed' | string
-  error: string | null
-}
-
-export interface AlertHistoryResponse {
-  items: AlertLogItem[]
-  total: number
-  page?: number
-  page_size?: number
-  total_pages?: number
-}
-
 export interface ClearAllResponse {
   status: string
   cleared_events: number
-  cleared_alert_logs: number
-  smtp_reset: boolean
   detection_settings_reset: boolean
   monitor_stopped: boolean
 }
@@ -568,50 +525,5 @@ export interface DetectionSettings {
   default_model_id: string
   default_threshold: number
   available_models: Array<{ id: string; name: string }>
-}
-
-export interface CustomTrainStats {
-  raw_rows: number
-  unique_rows: number
-  duplicates_removed: number
-  label_conflicts_dropped: number
-  skipped_rows: number
-  train_size: number
-  test_size: number
-  positive_rows: number
-  negative_rows: number
-}
-
-export interface TrainingProfile {
-  id: string
-  name: string
-  dataset_file: string
-  is_default: boolean
-  unique_rows: number | null
-  train_size: number | null
-  test_size: number | null
-  best_f1: number | null
-  created_at: string | null
-}
-
-export interface CustomTrainStatus {
-  job_id: string | null
-  status: 'idle' | 'running' | 'completed' | 'cancelled' | 'failed'
-  dataset_name: string | null
-  profile_name: string | null
-  saved_profile_id: string | null
-  pct: number
-  stage: string
-  detail: string
-  stats: CustomTrainStats | null
-  error: string | null
-  started_at: number | null
-  finished_at: number | null
-  elapsed_seconds: number | null
-  active_dataset: string | null
-  active_profile_id: string
-  active_profile_name: string
-  is_custom: boolean
-  profiles: TrainingProfile[]
 }
 

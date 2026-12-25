@@ -1,7 +1,6 @@
 # ---- Secrets (NEVER commit) ----
 .env
 *.local
-runtime/.secret.key
 
 # ---- Python ----
 __pycache__/
@@ -24,10 +23,10 @@ bun.lock
 docs/thesis/build/pages/
 
 # ---- Runtime state (regenerated at run time) ----
-runtime/*.db
-runtime/*.db-journal
-runtime/*.db-wal
-runtime/*.db-shm
+runtime/
+ml/artifacts_staging/
+ml/artifacts_profiles/*/
+ml/artifacts/train_norm.joblib
 logs/*.log
 logs/*.log.*
 

@@ -28,12 +28,10 @@ export default function ExternalDatasetPanel({
   modelId,
   threshold,
   modelChoices,
-  refreshKey = 0,
 }: {
   modelId: string
   threshold: number
   modelChoices: Array<{ id: string; name: string }>
-  refreshKey?: number
 }) {
   const { timeZone } = useTimeZone()
   const fileRef = useRef<HTMLInputElement | null>(null)
@@ -74,7 +72,7 @@ export default function ExternalDatasetPanel({
       abortRef.current?.abort()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refreshKey])
+  }, [])
 
   const selectedBenchmark = benchmarks.find((b) => b.id === selectedBenchmarkId) ?? benchmarks[0] ?? null
 

@@ -3,7 +3,6 @@ import { compactNumber } from '../lib/format'
 import type { DetectionSettings, ModelResponse } from '../types'
 import { Skeleton } from './ui'
 import { ComparisonTable, RocPrCurves, ThresholdTuningPanel } from './model/EvaluationCharts'
-import CustomTrainingPanel from './model/CustomTrainingPanel'
 import ExternalDatasetPanel from './model/ExternalDatasetPanel'
 import LeakageAndGroupPanels from './model/LeakageAndGroupPanels'
 import ModelConfigCard from './model/ModelConfigCard'
@@ -20,14 +19,10 @@ const SUB_TABS: Array<{ id: ModelLabTab; label: string }> = [
 
 export default function ModelPerformance({
   model,
-  modelVersion = 0,
-  onModelChanged,
   detectionSettings = null,
   onDetectionSettingsChange,
 }: {
   model: ModelResponse | null
-  modelVersion?: number
-  onModelChanged?: () => void
   detectionSettings?: DetectionSettings | null
   onDetectionSettingsChange?: (next: DetectionSettings) => void
 }) {
@@ -47,8 +42,6 @@ export default function ModelPerformance({
 
   const modelChoices = detectionSettings?.available_models ?? [
     { id: 'logistic_regression', name: 'Logistic Regression' },
-    { id: 'complement_nb', name: 'Complement Naive Bayes' },
-    { id: 'random_forest', name: 'Random Forest' },
     { id: 'xgboost', name: 'XGBoost' },
     { id: 'regex_baseline', name: 'Regex Baseline' },
   ]
@@ -72,12 +65,6 @@ export default function ModelPerformance({
         modelChoices={modelChoices}
         detectionSettings={detectionSettings}
         onDetectionSettingsChange={onDetectionSettingsChange}
-      />
-
-      <CustomTrainingPanel
-        activeDatasetFile={dataset?.file}
-        isCustomDataset={dataset?.is_custom}
-        onModelChanged={onModelChanged}
       />
 
       {/* Clean segmented sub-tab navigation */}
@@ -124,11 +111,7 @@ export default function ModelPerformance({
             <strong className="font-medium text-[#cbd5e1]">Dataset:</strong>
             <code className="font-mono text-[#e2e8f0]">{dataset.file}</code>
             <span aria-hidden="true" className="text-[#475569]">·</span>
-            <span className={dataset.is_custom ? 'font-medium text-[#7dd3fc]' : 'text-[#6ee7b7]'}>
-              {dataset.is_custom ? 'Custom' : 'Default'}
-            </span>
-            <span aria-hidden="true" className="text-[#475569]">·</span>
-            <span className="font-mono tabular-nums text-[#94a3b8]">80% Train / 20% Test</span>
+            <span className="font-mono tabular-nums text-[#94a3b8]">{dataset.validation_size ? `${dataset.validation_size.toLocaleString()} validation rows` : 'Historical split'}</span>
           </span>
           <span aria-hidden="true" className="text-[#475569]">·</span>
           <span>
@@ -225,11 +208,17 @@ export default function ModelPerformance({
                   activeModelId={defaultModelId}
                 />
               )}
-              <ThresholdTuningPanel
-                model={model}
-                selectedModel={selectedModel}
-                onSelectThreshold={setDefaultThreshold}
-              />
+              {model.threshold_selection_split === 'validation' ? (
+                <ThresholdTuningPanel
+                  model={model}
+                  selectedModel={selectedModel}
+                  onSelectThreshold={setDefaultThreshold}
+                />
+              ) : (
+                <p className="text-[12px] text-[#8b95a7]">
+                  This historical bundle has no separate threshold validation. Train a new bundle for threshold guidance.
+                </p>
+              )}
             </>
           )}
 
@@ -240,7 +229,6 @@ export default function ModelPerformance({
               modelId={defaultModelId}
               threshold={defaultThreshold}
               modelChoices={modelChoices}
-              refreshKey={modelVersion}
             />
           )}
         </div>
@@ -249,7 +237,7 @@ export default function ModelPerformance({
       <p className="text-[11.5px] text-[#647084]">
         {model?.attack_type_note ?? 'Attack type labels are assigned via post-detection rule tagging (Regex), not multi-class ML.'}
         <span aria-hidden="true" className="mx-1.5 text-[#334155]">·</span>
-        Reproducible via <code className="font-mono text-[#94a3b8]">python3 ml/train_model.py</code>.
+        Reproducible via <code className="font-mono text-[#94a3b8]">python -m ml.train_model</code>.
       </p>
     </section>
   )

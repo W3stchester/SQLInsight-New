@@ -1,4 +1,4 @@
-"""SQL-Sniffer ML inference, XAI, and live 5-model comparison.
+"""SQL-Sniffer ML inference, XAI, and live model comparison.
 
 Run directly from CLI:
     python3 ml/detect.py "admin' OR '1'='1--"
@@ -6,6 +6,7 @@ Run directly from CLI:
 from __future__ import annotations
 
 import json
+import threading
 import sys
 import time
 from functools import lru_cache
@@ -17,21 +18,19 @@ import numpy as np
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR))
 
+from ml.artifact_paths import ARTIFACTS_DIR  # noqa: E402
 from ml.baseline_regex import RegexBaseline, tag_attack_type  # noqa: E402
 from ml.normalize import analyze_obfuscation, normalize_query  # noqa: E402
-from ml.preprocess import STRUCTURAL_FEATURE_NAMES, extract_structural_matrix, get_feature_names  # noqa: E402
+from ml.preprocess import get_feature_names  # noqa: E402
 
-MODELS_DIR = ROOT_DIR / "ml" / "artifacts" / "models"
+MODELS_DIR = ARTIFACTS_DIR / "models"
 VECTORIZER_PATH = MODELS_DIR / "vectorizer.joblib"
 
 MODEL_META = [
     ("logistic_regression", "Logistic Regression"),
-    ("complement_nb", "Complement Naive Bayes"),
-    ("random_forest", "Random Forest"),
     ("xgboost", "XGBoost"),
     ("regex_baseline", "Regex Baseline"),
 ]
-STRUCTURAL_MODELS = {"random_forest"}
 VALID_MODELS = {m_id for m_id, _ in MODEL_META}
 DEFAULT_THRESHOLD = 0.5
 
@@ -46,14 +45,12 @@ def _format_feature(feat: str) -> tuple[str, str]:
     return feat, "feature"
 
 
-import threading
-
 _BUNDLE_LOCK = threading.RLock()
 _BUNDLE_CACHE: dict | None = None
 
 
 def _load_bundle() -> dict:
-    """Load vectorizer and all trained models into memory once per process (thread-safe hot-reload)."""
+    """Load vectorizer and all trained models into memory once per process (shared by request threads)."""
     global _BUNDLE_CACHE
     if _BUNDLE_CACHE is not None:
         return _BUNDLE_CACHE
@@ -61,12 +58,10 @@ def _load_bundle() -> dict:
         if _BUNDLE_CACHE is not None:
             return _BUNDLE_CACHE
         if not VECTORIZER_PATH.exists():
-            raise FileNotFoundError(f"Missing artifacts in {MODELS_DIR}. Run `python3 ml/train_model.py`.")
+            raise FileNotFoundError(f"Missing artifacts in {MODELS_DIR}. Select a complete bundle or run `python -m ml.train_model`.")
         vectorizer = joblib.load(VECTORIZER_PATH)
         models = {
             "logistic_regression": joblib.load(MODELS_DIR / "logistic_regression.joblib"),
-            "complement_nb": joblib.load(MODELS_DIR / "complement_nb.joblib"),
-            "random_forest": joblib.load(MODELS_DIR / "random_forest.joblib"),
             "xgboost": joblib.load(MODELS_DIR / "xgboost.joblib"),
             "regex_baseline": RegexBaseline(),
         }
@@ -78,14 +73,6 @@ def _load_bundle() -> dict:
             "xgb_imp": models["xgboost"].feature_importances_,
         }
         return _BUNDLE_CACHE
-
-
-def reload_bundle() -> dict:
-    """Clear cached model bundle and eagerly load the active artifacts from disk."""
-    global _BUNDLE_CACHE
-    with _BUNDLE_LOCK:
-        _BUNDLE_CACHE = None
-        return _load_bundle()
 
 
 def _explain_linear_csr(X, row_idx: int, coef: np.ndarray, names: list[str], pred: int, top_k: int) -> list[dict]:
@@ -112,25 +99,6 @@ def _explain_linear_csr(X, row_idx: int, coef: np.ndarray, names: list[str], pre
 
 def _explain_linear(X_row, coef: np.ndarray, names: list[str], pred: int, top_k: int) -> list[dict]:
     return _explain_linear_csr(X_row.tocsr(), 0, coef, names, pred, top_k)
-
-
-def _explain_rf(S_row: np.ndarray, rf_model, top_k: int) -> list[dict]:
-    imps = rf_model.feature_importances_
-    scored = sorted(
-        (
-            (float(imps[i] * abs(S_row[i])), STRUCTURAL_FEATURE_NAMES[i], float(imps[i]), float(S_row[i]))
-            for i in range(len(STRUCTURAL_FEATURE_NAMES)) if S_row[i] != 0
-        ),
-        key=lambda t: t[0],
-        reverse=True,
-    )
-    return [
-        {
-            "feature": f"s:{name}", "label": name, "kind": "structural",
-            "weight": round(imp, 4), "value": round(val, 4), "contribution": round(score, 4),
-        }
-        for score, name, imp, val in scored[:top_k]
-    ]
 
 
 def _explain_xgb_shap(X_row, xgb_model, names: list[str], pred: int, top_k: int) -> list[dict]:
@@ -196,12 +164,10 @@ def _clamp_threshold(threshold: float | None) -> float:
         return DEFAULT_THRESHOLD
 
 
-def _score_model(bundle: dict, model_id: str, raw: str, norm: str, X_row, S_mat: np.ndarray | None) -> tuple[float, float]:
+def _score_model(bundle: dict, model_id: str, raw: str, norm: str, X_row) -> tuple[float, float]:
     t0 = time.perf_counter()
     model = bundle["models"][model_id]
-    if model_id in STRUCTURAL_MODELS:
-        proba = float(model.predict_proba(S_mat)[0, 1])
-    elif model_id == "regex_baseline":
+    if model_id == "regex_baseline":
         proba = float(model.predict_one(norm or raw))
     else:
         proba = float(model.predict_proba(X_row)[0, 1])
@@ -209,13 +175,11 @@ def _score_model(bundle: dict, model_id: str, raw: str, norm: str, X_row, S_mat:
 
 
 def _explain(
-    bundle: dict, model_id: str, raw: str, norm: str, X_row, S_mat: np.ndarray | None,
-    pred: int, proba: float, top_k: int,
+    bundle: dict, model_id: str, raw: str, norm: str, X_row,
+    pred: int, top_k: int,
 ) -> list[dict]:
     if model_id == "logistic_regression":
         return _explain_linear(X_row, bundle["lr_coef"], bundle["feature_names"], pred, top_k)
-    if model_id == "random_forest" and S_mat is not None:
-        return _explain_rf(S_mat[0], bundle["models"]["random_forest"], top_k)
     if model_id == "xgboost":
         return _explain_xgb_shap(X_row, bundle["models"]["xgboost"], bundle["feature_names"], pred, top_k)
     if model_id == "regex_baseline":
@@ -228,7 +192,7 @@ def _explain(
 
 
 def compare_models(query: str | None, threshold: float | None = None) -> dict:
-    """Score one query across all 5 models (3 scikit-learn + XGBoost + Regex Baseline)."""
+    """Score one query with each comparison method."""
     t_all = time.perf_counter()
     raw = "" if query is None else str(query)
     norm = normalize_query(raw)
@@ -236,12 +200,11 @@ def compare_models(query: str | None, threshold: float | None = None) -> dict:
 
     bundle = _load_bundle()
     X_row = bundle["vectorizer"].transform([norm])
-    S_mat = extract_structural_matrix([raw])
     regex = bundle["models"]["regex_baseline"]
 
     models = []
     for m_id, m_name in MODEL_META:
-        proba, lat_ms = _score_model(bundle, m_id, raw, norm, X_row, S_mat)
+        proba, lat_ms = _score_model(bundle, m_id, raw, norm, X_row)
         pred = int(proba >= thresh)
         models.append({
             "id": m_id, "name": m_name, "prediction": pred,
@@ -278,11 +241,10 @@ def detect(
 
     bundle = _load_bundle()
     X_row = bundle["vectorizer"].transform([norm])
-    S_mat = extract_structural_matrix([raw]) if chosen in STRUCTURAL_MODELS else None
 
-    proba, _ = _score_model(bundle, chosen, raw, norm, X_row, S_mat)
+    proba, _ = _score_model(bundle, chosen, raw, norm, X_row)
     pred = int(proba >= thresh)
-    explanation = _explain(bundle, chosen, raw, norm, X_row, S_mat, pred, proba, top_k)
+    explanation = _explain(bundle, chosen, raw, norm, X_row, pred, top_k)
 
     payload = {
         "query": raw,
@@ -325,11 +287,7 @@ def detect_batch(
     model = bundle["models"][chosen]
 
     X = None
-    S_mat = None
-    if chosen in STRUCTURAL_MODELS:
-        S_mat = extract_structural_matrix(raws)
-        probas = model.predict_proba(S_mat)[:, 1]
-    elif chosen == "regex_baseline":
+    if chosen == "regex_baseline":
         probas = np.array([float(model.predict_one(n or r)) for r, n in zip(raws, norms)], dtype=float)
     else:
         X = bundle["vectorizer"].transform(norms).tocsr()
@@ -345,8 +303,6 @@ def detect_batch(
         pred = 1 if proba >= thresh else 0
         if coef is not None and X is not None and (pred == 1 or explain_normal):
             explanation = _explain_linear_csr(X, i, coef, names, pred, top_k)
-        elif chosen == "random_forest" and S_mat is not None and (pred == 1 or explain_normal):
-            explanation = _explain_rf(S_mat[i], model, top_k)
         elif xgb_imp is not None and X is not None and (pred == 1 or explain_normal):
             explanation = _explain_xgb_csr_fast(X, i, xgb_imp, names, top_k)
         elif chosen == "regex_baseline" and (pred == 1 or explain_normal):

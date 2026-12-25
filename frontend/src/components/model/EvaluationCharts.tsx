@@ -158,6 +158,7 @@ export function ThresholdTuningPanel({
 }) {
   const sweep = selectedModel?.threshold_tuning ?? model.threshold_tuning
   const recThresh = selectedModel?.recommended_threshold ?? model.recommended_threshold
+  const testResult = selectedModel?.test_at_recommended_threshold
   const labelName = selectedModel?.threshold_tuning ? selectedModel.name : model.model
   if (!sweep || sweep.length === 0) return null
 
@@ -174,12 +175,17 @@ export function ThresholdTuningPanel({
           Threshold Tuning — {labelName}
         </h3>
         <p className="mt-0.5 mb-4 text-[12px] text-[#8b95a7]">
-          Best F1 operating point{hasUnder1 ? ' with FPR < 1%' : ' across sweep'}:{' '}
+          Best validation F1{hasUnder1 ? ' with FPR < 1%' : ' across sweep'}:{' '}
           <span className="font-mono font-medium text-[#6ee7b7]">
             t={recThresh?.threshold.toFixed(2) ?? '0.50'}
           </span>{' '}
           (Recall {recThresh?.recall.toFixed(2)}%, FPR {recThresh?.fpr.toFixed(2)}%).
         </p>
+        {testResult && (
+          <p className="mb-3 text-[12px] text-[#8b95a7]">
+            Separate test at this threshold: F1 {testResult.f1.toFixed(2)}%, FPR {testResult.fpr.toFixed(2)}%.
+          </p>
+        )}
         <div className="h-60 w-full flex-1">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={sweep} margin={{ top: 8, right: 6, left: 0, bottom: 18 }}>

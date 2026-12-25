@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  getDetectionSettings, getEvents, getHealth, getModel, getStats, postClearAll, postReset,
+  getDetectionSettings, getEvents, getHealth, getModel, getMonitorStatus, getStats, postClearAll, postReset,
 } from './lib/api'
 import { TimeZoneProvider } from './lib/timezone'
 import { useEventStream } from './lib/useEventStream'
-import { usePolling } from './lib/usePolling'
+import { useResource } from './lib/useResource'
 import type { DetectionSettings, EventFilterParams, ReviewFilter } from './types'
 import Navbar, { type AppTab } from './components/Navbar'
 import Scanner from './components/Scanner'
@@ -14,14 +14,12 @@ import ThreatTimeline from './components/ThreatTimeline'
 import AttackTypes from './components/AttackTypes'
 import LiveFeed from './components/LiveFeed'
 import ModelPerformance from './components/ModelPerformance'
-import AlertTab, { clearAlertTabCache } from './components/AlertTab'
 import Footer from './components/Footer'
 
 function readInitialTab(): AppTab {
   const hash = window.location.hash.replace('#', '')
   if (hash === 'scan' || hash === 'scanner' || hash === 'batch') return 'scan'
   if (hash === 'model') return 'model'
-  if (hash === 'alert' || hash === 'alerts') return 'alert'
   return 'dashboard'
 }
 
@@ -42,7 +40,6 @@ export default function App() {
   const [debouncedQ, setDebouncedQ] = useState('')
   const [resetKey, setResetKey] = useState(0)
   const [clearAllKey, setClearAllKey] = useState(0)
-  const [modelVersion, setModelVersion] = useState(0)
 
   const refreshDetectionSettings = useCallback(() => {
     getDetectionSettings()
@@ -103,31 +100,41 @@ export default function App() {
   )
   const filterKey = JSON.stringify(effectiveFilter)
 
-  const health = usePolling(getHealth, 10000)
+  const health = useResource(getHealth)
   const fetchStats = useCallback(
     (signal: AbortSignal) => getStats(effectiveFilter, signal),
     [effectiveFilter],
   )
-  const stats = usePolling(fetchStats, 0, filterKey)
+  const stats = useResource(fetchStats, filterKey)
   const fetchEvents = useCallback(
     (signal: AbortSignal) => getEvents(effectiveFilter, signal),
     [effectiveFilter],
   )
-  const events = usePolling(fetchEvents, 0, filterKey)
-  const model = usePolling(getModel, 30000)
+  const events = useResource(fetchEvents, filterKey)
+  const model = useResource(getModel)
+  const monitor = useResource(getMonitorStatus)
 
   const handleScanned = useCallback(() => {
     stats.refresh()
     events.refresh()
   }, [stats.refresh, events.refresh])
 
-  const handleModelChanged = useCallback(() => {
-    model.refresh()
-    stats.refresh()
-    setModelVersion((v) => v + 1)
-  }, [model.refresh, stats.refresh])
+  const handleMonitorChanged = useCallback(() => {
+    monitor.refresh()
+    health.refresh()
+  }, [monitor.refresh, health.refresh])
 
-  useEventStream(handleScanned, { onModelUpdate: handleModelChanged })
+  const { connected } = useEventStream({
+    events: handleScanned,
+    monitor: handleMonitorChanged,
+    settings: refreshDetectionSettings,
+    connect: () => {
+      handleScanned()
+      handleMonitorChanged()
+      model.refresh()
+      refreshDetectionSettings()
+    },
+  })
 
   const handleResetEvents = useCallback(async () => {
     const res = await postReset()
@@ -140,7 +147,6 @@ export default function App() {
 
   const handleClearAll = useCallback(async () => {
     const res = await postClearAll()
-    clearAlertTabCache()
     setResetKey((k) => k + 1)
     setClearAllKey((k) => k + 1)
     setFilter((prev) => ({ ...prev, page: 1 }))
@@ -156,7 +162,7 @@ export default function App() {
       <div className="app-bg grid min-h-dvh w-full grid-cols-1 grid-rows-[56px_1fr] lg:grid-cols-[248px_minmax(0,1fr)]">
         <Navbar
           health={health.data}
-          healthError={health.error}
+          healthError={connected ? health.error : 'Live connection unavailable'}
           activeTab={activeTab}
           onTabChange={handleTabChange}
           onClearAll={handleClearAll}
@@ -208,7 +214,12 @@ export default function App() {
                 detectionSettings={detectionSettings}
                 onScanned={handleScanned}
               />
-              <BatchAndLog detectionSettings={detectionSettings} onScanned={handleScanned} />
+              <BatchAndLog
+                detectionSettings={detectionSettings}
+                onScanned={handleScanned}
+                monitor={monitor.data}
+                onMonitorChanged={handleMonitorChanged}
+              />
             </div>
 
             {/* Tab 3: Model Lab */}
@@ -217,20 +228,12 @@ export default function App() {
                 <ModelPerformance
                   key={clearAllKey}
                   model={model.data}
-                  modelVersion={modelVersion}
-                  onModelChanged={handleModelChanged}
                   detectionSettings={detectionSettings}
                   onDetectionSettingsChange={setDetectionSettings}
                 />
               </div>
             )}
 
-            {/* Tab 4: Alert (Email Notifications + SMTP + Delivery History) */}
-            {activeTab === 'alert' && (
-              <div role="tabpanel">
-                <AlertTab key={clearAllKey} />
-              </div>
-            )}
           </main>
 
           <Footer health={health.data} model={model.data} />

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
-  Bell,
   Check,
   Cpu,
   Globe,
@@ -19,13 +18,12 @@ import { useTimeZone } from '../lib/timezone'
 import type { ClearAllResponse, HealthResponse } from '../types'
 import { ConfirmModal } from './ui'
 
-export type AppTab = 'dashboard' | 'scan' | 'model' | 'alert'
+export type AppTab = 'dashboard' | 'scan' | 'model'
 
 export const APP_TABS: Array<{ id: AppTab; label: string; icon: typeof ScanLine }> = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'scan', label: 'Query Scan', icon: ScanLine },
   { id: 'model', label: 'Model Lab', icon: Cpu },
-  { id: 'alert', label: 'Alert', icon: Bell },
 ]
 
 type ClearState = 'idle' | 'clearing' | 'done' | 'error'
@@ -156,7 +154,7 @@ export default function Navbar({
             }}
             disabled={clearState === 'clearing'}
             aria-live="polite"
-            title="Delete all events, alert logs, SMTP password/settings, and reset global defaults"
+            title="Delete all events and reset detection defaults"
             className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-[12.5px] font-semibold transition ${clearButtonClasses}`}
           >
             {clearState === 'clearing' ? (
@@ -264,9 +262,6 @@ export default function Navbar({
         description="This action permanently deletes all stored data and resets every configuration back to defaults:"
         items={[
           'All detection events and dashboard statistics',
-          'All email alert delivery logs (history)',
-          'Saved SMTP server settings, recipients, and encrypted password',
-          'Notification rules, cooldown/digest queue, and timers',
           'Global default detection model and threshold (reset to Logistic Regression, t=0.50)',
           'Active Access Log Monitor will be stopped if running',
         ]}

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 import tempfile
 import time
 from pathlib import Path
@@ -19,11 +20,10 @@ from backend.csv_utils import (
     resolve_csv_columns,
 )
 from backend.database import get_db, get_detection_settings, normalize_timezone, now_in_tz_iso
-from ml.detect import detect_batch
+from ml.artifact_paths import EXTERNAL_RESULTS_PATH, load_training_inputs
+from ml.detect import VALID_MODELS, detect_batch
 from ml.metrics import evaluate_predictions
 from ml.normalize import normalize_query
-
-TRAIN_DATA_PATH = ROOT_DIR / "data" / "Modified_SQL_Dataset.csv"
 
 EXTERNAL_BENCHMARKS: dict[str, dict[str, Any]] = {
     "webinject2026_sqli": {
@@ -59,7 +59,7 @@ EXTERNAL_BENCHMARKS: dict[str, dict[str, Any]] = {
         "source_url": "https://huggingface.co/datasets/shengqin/web-attacks",
         "description": (
             "Deduplicated CSIC 2010 normal multi-parameter HTTP query strings + unique SQLi payloads "
-            "(XSS excluded, zero overlap with training data)."
+            "(XSS excluded)."
         ),
     },
     "sqliv5_adversarial": {
@@ -100,53 +100,21 @@ EXTERNAL_BENCHMARKS: dict[str, dict[str, Any]] = {
     },
 }
 
-EXTERNAL_RESULTS_PATH = ROOT_DIR / "ml" / "artifacts" / "external_benchmarks.json"
-
-_TRAIN_NORM_CACHE: set[str] | None = None
-_BENCHMARKS_META_CACHE: list[dict[str, Any]] | None = None
-
 router = APIRouter(prefix="/api/model", tags=["model-eval"])
 
 
-TRAIN_NORM_ARTIFACT_PATH = ROOT_DIR / "ml" / "artifacts" / "train_norm.joblib"
-
-
-def clear_eval_caches() -> None:
-    """Invalidate cached training-set overlap and external benchmark metadata."""
-    global _TRAIN_NORM_CACHE, _BENCHMARKS_META_CACHE
-    _TRAIN_NORM_CACHE = None
-    _BENCHMARKS_META_CACHE = None
-
-
+@lru_cache(maxsize=1)
 def _get_train_norm_set() -> set[str]:
-    global _TRAIN_NORM_CACHE
-    if _TRAIN_NORM_CACHE is not None:
-        return _TRAIN_NORM_CACHE
-    if TRAIN_NORM_ARTIFACT_PATH.exists():
-        try:
-            import joblib
-            loaded = joblib.load(TRAIN_NORM_ARTIFACT_PATH)
-            if isinstance(loaded, set):
-                _TRAIN_NORM_CACHE = loaded
-                return _TRAIN_NORM_CACHE
-        except Exception:
-            pass
-    if not TRAIN_DATA_PATH.exists():
-        _TRAIN_NORM_CACHE = set()
-        return _TRAIN_NORM_CACHE
-    try:
-        df = pd.read_csv(TRAIN_DATA_PATH, usecols=[0], encoding="utf-8", encoding_errors="replace")
-        _TRAIN_NORM_CACHE = {normalize_query(str(v)) for v in df.iloc[:, 0].dropna().tolist()}
-    except Exception:
-        _TRAIN_NORM_CACHE = set()
-    return _TRAIN_NORM_CACHE
+    return load_training_inputs()
 
 
 @router.get("/external-benchmarks")
 def list_external_benchmarks() -> dict[str, Any]:
-    global _BENCHMARKS_META_CACHE
-    if _BENCHMARKS_META_CACHE is not None:
-        return {"benchmarks": _BENCHMARKS_META_CACHE}
+    return _benchmark_metadata()
+
+
+@lru_cache(maxsize=1)
+def _benchmark_metadata() -> dict[str, Any]:
     train_norm = _get_train_norm_set()
     items = []
     for meta in EXTERNAL_BENCHMARKS.values():
@@ -176,17 +144,20 @@ def list_external_benchmarks() -> dict[str, Any]:
             })
         except Exception:
             continue
-    _BENCHMARKS_META_CACHE = items
     return {"benchmarks": items}
 
 
 @router.get("/external-benchmarks/results")
 def get_external_benchmark_results() -> dict[str, Any]:
-    """Return precomputed 5-model benchmark matrix across all bundled external datasets."""
+    """Return precomputed benchmark matrix across all bundled external datasets."""
     if not EXTERNAL_RESULTS_PATH.exists():
         return {"generated_at": None, "threshold": 0.5, "models": [], "datasets": []}
     try:
-        return json.loads(EXTERNAL_RESULTS_PATH.read_text(encoding="utf-8"))
+        report = json.loads(EXTERNAL_RESULTS_PATH.read_text(encoding="utf-8"))
+        report["models"] = [row for row in report["models"] if row["id"] in VALID_MODELS]
+        for dataset in report["datasets"]:
+            dataset["models"] = {key: value for key, value in dataset["models"].items() if key in VALID_MODELS}
+        return report
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to read external benchmark report: {exc}") from exc
 

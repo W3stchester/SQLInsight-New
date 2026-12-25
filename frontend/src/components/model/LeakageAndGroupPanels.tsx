@@ -17,37 +17,18 @@ export default function LeakageAndGroupPanels({ model }: { model: ModelResponse 
       )}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        {model.cross_validation && (
-          <Panel
-            title="5-Fold Stratified Cross-Validation"
-            subtitle="Mean ± standard deviation across stratified folds."
-          >
-            <table className="w-full min-w-[400px] text-left text-[12px]">
-              <thead>
-                <tr className="border-b border-[rgba(148,163,184,0.12)] text-[11px] text-[#647084]">
-                  <th className="py-2 pr-2">Model</th>
-                  <th className="px-2 py-2 text-right">F1</th>
-                  <th className="px-2 py-2 text-right">Recall</th>
-                  <th className="pl-2 py-2 text-right">ROC-AUC</th>
-                </tr>
-              </thead>
-              <tbody>
-                {Object.entries(model.cross_validation).map(([name, cv]) => (
-                  <tr key={name} className="border-t border-[rgba(148,163,184,0.08)]">
-                    <td className="py-2.5 pr-2 font-medium text-[#e2e8f0]">{name}</td>
-                    <td className="px-2 py-2.5 text-right font-mono tabular-nums text-[#cbd5e1]">{cv.f1.mean.toFixed(2)} ± {cv.f1.std.toFixed(2)}%</td>
-                    <td className="px-2 py-2.5 text-right font-mono tabular-nums text-[#cbd5e1]">{cv.recall.mean.toFixed(2)} ± {cv.recall.std.toFixed(2)}%</td>
-                    <td className="pl-2 py-2.5 text-right font-mono tabular-nums text-[#7dd3fc]">{cv.roc_auc.mean.toFixed(2)} ± {cv.roc_auc.std.toFixed(2)}%</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {model.dataset?.split_method && (
+          <Panel title="Grouped train, validation, and test" subtitle={model.dataset.split_method}>
+            <p className="text-[12px] text-[#8b95a7]">
+              Shared train/test templates: {model.dataset.template_overlap ?? '—'}.
+              Thresholds are picked on validation; the overview reports the held-out test.
+            </p>
           </Panel>
         )}
 
         {model.group_evaluation && (
           <Panel
-            title="Group-Based Evaluation"
+            title="Historical group-based evaluation"
             right={`${model.group_evaluation.unique_groups.toLocaleString()} groups · 0 overlap`}
             subtitle={model.group_evaluation.grouping_method}
           >
@@ -144,7 +125,7 @@ export default function LeakageAndGroupPanels({ model }: { model: ModelResponse 
               </tbody>
             </table>
             <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[rgba(148,163,184,0.08)] pt-2.5 text-[11px] text-[#8b95a7]">
-              {Object.entries(model.ablation.normalized.obfuscation.by_category).map(([cat, s], idx) => (
+              {Object.entries(model.ablation.normalized.obfuscation.by_category ?? {}).map(([cat, s], idx) => (
                 <span key={cat} className="inline-flex items-center gap-1.5 font-mono tabular-nums">
                   {idx > 0 && <span aria-hidden="true" className="mr-1.5 text-[#334155]">·</span>}
                   <span className="font-sans text-[#94a3b8]">{CATEGORY_LABELS[cat] ?? cat}</span>

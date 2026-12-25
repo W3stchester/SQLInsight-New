@@ -31,7 +31,7 @@ router = APIRouter(prefix="/api", tags=["events"])
 
 @router.get("/events/stream")
 async def stream_events(request: Request) -> StreamingResponse:
-    """Push real-time notifications whenever events are created, reviewed, or cleared."""
+    """Push real-time notifications for dashboard state changes."""
     sub = broker.subscribe(asyncio.get_running_loop())
 
     async def event_generator():

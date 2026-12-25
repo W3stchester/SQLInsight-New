@@ -7,7 +7,6 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
-from backend.alerts import notify_batch_summary, notify_detection
 from backend.csv_utils import (
     BATCH_CHUNK_SIZE,
     MAX_BATCH_PREVIEW,
@@ -50,7 +49,6 @@ def scan_query(body: ScanRequest, request: Request, db: Session = Depends(get_db
         **result, "method": method, "path": req_path, "user_agent": ua,
         "source": body.source or "scanner", "log_line": log_line,
     })
-    notify_detection(saved)
 
     out = {**saved, "model_id": result["model_id"], "threshold": result["threshold"]}
     if "comparison" in result:
@@ -69,8 +67,6 @@ def scan_batch(body: BatchScanRequest, db: Session = Depends(get_db)) -> dict[st
     total = len(queries)
     attacks = 0
     lat_sum = 0.0
-    max_risk = 0.0
-    sample_attack = ""
     tp = tn = fp = fn = 0
     preview: list[dict[str, Any]] = []
 
@@ -93,10 +89,6 @@ def scan_batch(body: BatchScanRequest, db: Session = Depends(get_db)) -> dict[st
             pred_val = 1 if p["prediction"] == 1 else 0
             if pred_val == 1:
                 attacks += 1
-                risk = float(p.get("confidence", 0.0)) * 100.0
-                if risk >= max_risk:
-                    max_risk = risk
-                    sample_attack = str(p.get("query", ""))
             if gt is not None:
                 if gt == 1 and pred_val == 1:
                     tp += 1
@@ -112,9 +104,6 @@ def scan_batch(body: BatchScanRequest, db: Session = Depends(get_db)) -> dict[st
         rows = insert_events_bulk(db, payloads, preview_limit=MAX_BATCH_PREVIEW if is_last else 0)
         if is_last:
             preview = rows
-
-    if attacks > 0:
-        notify_batch_summary(total, attacks, max_risk, sample_attack)
 
     confusion = compute_confusion_summary(tp, tn, fp, fn) if (tp + tn + fp + fn) > 0 else None
     return {
@@ -183,7 +172,6 @@ def monitor_analyze(body: MonitorAnalyzeRequest, db: Session = Depends(get_db)) 
         for ev in saved_rows:
             if ev["prediction"] == 1:
                 attacks += 1
-                notify_detection(ev)
         if len(preview) < MAX_BATCH_PREVIEW:
             preview.extend(saved_rows[: MAX_BATCH_PREVIEW - len(preview)])
 

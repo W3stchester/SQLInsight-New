@@ -21,13 +21,11 @@ from sklearn.metrics import accuracy_score, average_precision_score, f1_score, p
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR))
 
-from ml.detect import MODEL_META, STRUCTURAL_MODELS, _load_bundle  # noqa: E402
+from ml.artifact_paths import DEFAULT_DATASET, EXTERNAL_RESULTS_PATH, load_training_inputs  # noqa: E402
+from ml.detect import MODEL_META, _load_bundle  # noqa: E402
 from ml.normalize import normalize_query  # noqa: E402
-from ml.preprocess import extract_structural_matrix  # noqa: E402
 
 DATA_DIR = ROOT_DIR / "data"
-TRAIN_PATH = DATA_DIR / "Modified_SQL_Dataset.csv"
-OUT_PATH = ROOT_DIR / "ml" / "artifacts" / "external_benchmarks.json"
 DEFAULT_THRESHOLD = 0.50
 
 DATASET_SPECS = [
@@ -79,14 +77,11 @@ DATASET_SPECS = [
 def _score_all_models(bundle: dict, queries: list[str]) -> dict[str, tuple[np.ndarray, float]]:
     normed = [normalize_query(q) for q in queries]
     X = bundle["vectorizer"].transform(normed)
-    S = extract_structural_matrix(queries)
     out: dict[str, tuple[np.ndarray, float]] = {}
     for m_id, _ in MODEL_META:
         model = bundle["models"][m_id]
         t0 = time.perf_counter()
-        if m_id in STRUCTURAL_MODELS:
-            probs = model.predict_proba(S)[:, 1]
-        elif m_id == "regex_baseline":
+        if m_id == "regex_baseline":
             probs = np.array([float(model.predict_one(n or q)) for q, n in zip(queries, normed)], dtype=float)
         else:
             probs = model.predict_proba(X)[:, 1]
@@ -180,13 +175,9 @@ def evaluate_external_benchmarks(
     dataset_label: str = "Modified_SQL_Dataset.csv",
     on_progress=None,
 ) -> dict:
-    """Evaluate all 5 models across every bundled external dataset in data/."""
+    """Evaluate all 3 methods across every bundled external dataset in data/."""
     active_bundle = bundle if bundle is not None else _load_bundle()
-    if train_norm is None:
-        train_df = pd.read_csv(TRAIN_PATH, usecols=[0], encoding="utf-8", encoding_errors="replace")
-        active_train_norm = {normalize_query(str(v)) for v in train_df.iloc[:, 0].dropna().tolist()}
-    else:
-        active_train_norm = train_norm
+    active_train_norm = load_training_inputs() if train_norm is None else train_norm
 
     available = [(spec, DATA_DIR / spec["file"]) for spec in DATASET_SPECS if (DATA_DIR / spec["file"]).exists()]
     results = []
@@ -253,10 +244,12 @@ def evaluate_external_benchmarks(
 
 
 def main() -> None:
-    payload = evaluate_external_benchmarks()
-    OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    OUT_PATH.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(f"\nSaved benchmark JSON to {OUT_PATH}")
+    from ml.artifact_paths import METRICS_PATH
+
+    metrics = json.loads(METRICS_PATH.read_text(encoding="utf-8"))
+    payload = evaluate_external_benchmarks(dataset_label=metrics["dataset"]["file"])
+    EXTERNAL_RESULTS_PATH.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"\nSaved benchmark JSON to {EXTERNAL_RESULTS_PATH}")
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, quote, unquote, unquote_plus
 
-from backend.alerts import notify_detection
+from backend.realtime import broker
 from backend.database import (
     SessionLocal, existing_log_lines, get_detection_settings, insert_events_bulk, now_utc_iso,
 )
@@ -259,14 +259,11 @@ class LogMonitor:
                     chunk, threshold=threshold, model_id=model_id, source="log-monitor",
                 )
                 saved_rows = insert_events_bulk(db, payloads, preview_limit=len(payloads))
-                threats = 0
-                for ev in saved_rows:
-                    if ev["prediction"] == 1:
-                        threats += 1
-                        notify_detection(ev)
+                threats = sum(ev["prediction"] == 1 for ev in saved_rows)
                 with self._lock:
                     self.lines_processed += len(saved_rows)
                     self.threats_found += threats
+                broker.publish("monitor")
 
     def _read_new_lines(self) -> list[str]:
         if not self.active_path.exists():
@@ -288,6 +285,7 @@ class LogMonitor:
 
     def _poll_loop(self) -> None:
         while not self._stop_event.is_set():
+            previous_error = self.last_error
             try:
                 lines = self._read_new_lines()
                 if lines:
@@ -295,6 +293,8 @@ class LogMonitor:
                 self.last_error = None
             except Exception as exc:
                 self.last_error = str(exc)
+            if previous_error != self.last_error:
+                broker.publish("monitor")
             self._stop_event.wait(POLL_INTERVAL_SECONDS)
 
     def start(self, requested_path: str | None = None) -> dict[str, Any]:
@@ -306,6 +306,7 @@ class LogMonitor:
                 self.active_path.touch(exist_ok=True)
             if not self.active_path.exists():
                 self.last_error = f"File not found: {self.active_path}"
+                broker.publish("monitor")
                 return self.status()
 
             self.file_offset = self.active_path.stat().st_size
@@ -317,6 +318,7 @@ class LogMonitor:
             self._stop_event.clear()
             self._thread = threading.Thread(target=self._poll_loop, daemon=True)
             self._thread.start()
+        broker.publish("monitor")
         return self.status()
 
     def stop(self) -> dict[str, Any]:
@@ -324,7 +326,10 @@ class LogMonitor:
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=2.0)
         with self._lock:
+            was_running = self.running
             self.running, self._thread = False, None
+        if was_running:
+            broker.publish("monitor")
         return self.status()
 
     def status(self) -> dict[str, Any]:

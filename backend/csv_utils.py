@@ -13,8 +13,10 @@ from typing import Any
 import pandas as pd
 from fastapi import HTTPException
 
+from ml.artifact_paths import METRICS_PATH
+from ml.detect import VALID_MODELS
+
 ROOT_DIR = Path(__file__).resolve().parents[1]
-METRICS_PATH = ROOT_DIR / "ml" / "artifacts" / "metrics.json"
 
 QUERY_COL_NAMES = ("query", "payload", "input", "sentence")
 LABEL_COL_NAMES = ("label", "is_attack", "class", "target", "ground_truth", "y")
@@ -33,7 +35,18 @@ def read_metrics_json() -> dict[str, Any] | None:
     if not METRICS_PATH.exists():
         return None
     try:
-        return json.loads(METRICS_PATH.read_text(encoding="utf-8"))
+        metrics = json.loads(METRICS_PATH.read_text(encoding="utf-8"))
+        metrics["comparison"] = [row for row in metrics.get("comparison", []) if row["id"] in VALID_MODELS]
+        metrics.pop("cross_validation", None)
+        if group := metrics.get("group_evaluation"):
+            group["shuffle_split"] = [row for row in group["shuffle_split"] if row["id"] in VALID_MODELS]
+        if metrics.get("threshold_selection_split") != "validation":
+            for row in [metrics, *metrics["comparison"]]:
+                for key in ("threshold_tuning", "recommended_threshold", "high_recall_threshold"):
+                    row.pop(key, None)
+            for key in ("recommended_threshold_fpr_lt_1pct", "high_recall_threshold_fpr_lt_1pct"):
+                metrics.get("model_params", {}).pop(key, None)
+        return metrics
     except (OSError, ValueError):
         return None
 

@@ -1,4 +1,4 @@
-"""SQLAlchemy engine, event queries, streaming export, settings, and alert history."""
+"""SQLAlchemy engine, event queries, streaming export, and settings."""
 from __future__ import annotations
 
 import csv
@@ -14,9 +14,8 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import case, create_engine, func, or_, text
 from sqlalchemy.orm import Session, sessionmaker
 
-from backend.crypto import encrypt_secret, is_encrypted
-from backend.models import AlertLog, AlertSettings, Base, Event, SystemSettings
-from backend.realtime import publish_event_change
+from backend.models import Base, Event, SystemSettings
+from backend.realtime import broker, publish_event_change
 from ml.detect import DEFAULT_THRESHOLD, MODEL_META, VALID_MODELS
 
 RUNTIME_DIR = Path(__file__).resolve().parents[1] / "runtime"
@@ -81,18 +80,6 @@ def _migrate_sqlite_columns() -> None:
     if not DATABASE_URL.startswith("sqlite"):
         return
     with engine.begin() as conn:
-        cols = {
-            str(row[1])
-            for row in conn.execute(text("PRAGMA table_info(alert_settings)")).fetchall()
-        }
-        if cols:
-            if "cooldown_seconds" not in cols:
-                conn.execute(text("ALTER TABLE alert_settings ADD COLUMN cooldown_seconds INTEGER NOT NULL DEFAULT 60"))
-            if "digest_enabled" not in cols:
-                conn.execute(text("ALTER TABLE alert_settings ADD COLUMN digest_enabled BOOLEAN NOT NULL DEFAULT 0"))
-            if "digest_interval_minutes" not in cols:
-                conn.execute(text("ALTER TABLE alert_settings ADD COLUMN digest_interval_minutes INTEGER NOT NULL DEFAULT 5"))
-
         event_cols = {
             str(row[1])
             for row in conn.execute(text("PRAGMA table_info(events)")).fetchall()
@@ -104,19 +91,6 @@ def _migrate_sqlite_columns() -> None:
                 conn.execute(text("ALTER TABLE events ADD COLUMN model_id TEXT"))
             if "threshold" not in event_cols:
                 conn.execute(text("ALTER TABLE events ADD COLUMN threshold REAL"))
-
-
-def _encrypt_legacy_smtp_passwords() -> None:
-    """Migrate any pre-existing plaintext SMTP password rows to Fernet encryption."""
-    with SessionLocal() as db:
-        rows = db.query(AlertSettings).all()
-        changed = False
-        for row in rows:
-            if row.smtp_password and not is_encrypted(row.smtp_password):
-                row.smtp_password = encrypt_secret(row.smtp_password)
-                changed = True
-        if changed:
-            db.commit()
 
 
 def init_db() -> None:
@@ -131,9 +105,6 @@ def init_db() -> None:
             conn.execute(text("CREATE INDEX IF NOT EXISTS idx_events_attack_type ON events (attack_type)"))
             conn.execute(text("CREATE INDEX IF NOT EXISTS idx_events_ground_truth ON events (ground_truth)"))
             conn.execute(text("CREATE INDEX IF NOT EXISTS idx_events_model_id ON events (model_id)"))
-            conn.execute(text("CREATE INDEX IF NOT EXISTS idx_alert_logs_ts ON alert_logs (ts)"))
-            conn.execute(text("CREATE INDEX IF NOT EXISTS idx_alert_logs_status ON alert_logs (status)"))
-    _encrypt_legacy_smtp_passwords()
 
 
 def get_db():
@@ -176,80 +147,21 @@ def update_detection_settings(db: Session, model_id: str, threshold: float) -> d
     row.default_threshold = clamped
     db.commit()
     db.refresh(row)
+    broker.publish("settings")
     return get_detection_settings(db)
 
 
-# ---- Alert Delivery History ----
-
-def record_alert_log(
-    db: Session,
-    *,
-    kind: str,
-    status: str,
-    subject: str,
-    recipients: list[str],
-    source: str | None = None,
-    risk_pct: float | None = None,
-    event_count: int = 1,
-    error: str | None = None,
-) -> dict[str, Any]:
-    entry = AlertLog(
-        ts=now_utc_iso(),
-        kind=kind,
-        source=source,
-        recipients_json=json.dumps(recipients),
-        subject=subject[:300],
-        risk_pct=round(float(risk_pct), 1) if risk_pct is not None else None,
-        event_count=max(1, int(event_count)),
-        status=status,
-        error=(error[:500] if error else None),
-    )
-    db.add(entry)
-    db.commit()
-    db.refresh(entry)
-    return entry.to_dict()
-
-
-def list_alert_logs(
-    db: Session,
-    *,
-    limit: int = 10,
-    offset: int = 0,
-    status: str | None = None,
-) -> tuple[list[dict[str, Any]], int]:
-    q = db.query(AlertLog)
-    if status in ("sent", "failed", "suppressed"):
-        q = q.filter(AlertLog.status == status)
-    total = int(q.count())
-    safe_limit = max(1, min(200, int(limit)))
-    safe_offset = max(0, int(offset))
-    rows = q.order_by(AlertLog.id.desc()).offset(safe_offset).limit(safe_limit).all()
-    return [r.to_dict() for r in rows], total
-
-
-def clear_alert_logs(db: Session) -> int:
-    count = int(db.query(func.count(AlertLog.id)).scalar() or 0)
-    db.query(AlertLog).delete()
-    db.commit()
-    return count
-
-
 def clear_all_data(db: Session) -> dict[str, Any]:
-    """Delete all events, alert logs, SMTP/notification settings, and global detection settings."""
+    """Delete events and reset global detection settings."""
     cleared_events = int(db.query(func.count(Event.id)).scalar() or 0)
-    cleared_logs = int(db.query(func.count(AlertLog.id)).scalar() or 0)
-    cleared_alerts = int(db.query(func.count(AlertSettings.id)).scalar() or 0)
     cleared_system = int(db.query(func.count(SystemSettings.id)).scalar() or 0)
     db.query(Event).delete()
-    db.query(AlertLog).delete()
-    db.query(AlertSettings).delete()
     db.query(SystemSettings).delete()
     db.commit()
     publish_event_change("cleared", cleared_events)
+    broker.publish("settings")
     return {
         "cleared_events": cleared_events,
-        "cleared_alert_logs": cleared_logs,
-        "smtp_reset": cleared_alerts > 0,
         "detection_settings_reset": cleared_system > 0,
     }
 

@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   AlertCircle, CheckCircle2, FileSpreadsheet, FileText, Loader2, Play, Square, Upload, X,
 } from 'lucide-react'
-import { getMonitorStatus, postBatchScan, postMonitorAnalyze, postMonitorStart, postMonitorStop } from '../lib/api'
+import { postBatchScan, postMonitorAnalyze, postMonitorStart, postMonitorStop } from '../lib/api'
 import { computeConfusionSummary, parseAndValidateCsvFile, toCsvChunk, type ParsedCsv } from '../lib/csv'
 import type { BatchScanResponse, DetectionSettings, MonitorStatus, ScanEvent } from '../types'
 import EvaluationProgress from './EvaluationProgress'
@@ -22,9 +22,13 @@ const SAMPLE_LOG = [
 export default function BatchAndLog({
   detectionSettings = null,
   onScanned,
+  monitor,
+  onMonitorChanged,
 }: {
   detectionSettings?: DetectionSettings | null
   onScanned?: () => void
+  monitor: MonitorStatus | null
+  onMonitorChanged: () => void
 }) {
   const fileRef = useRef<HTMLInputElement | null>(null)
   const abortRef = useRef<AbortController | null>(null)
@@ -39,25 +43,11 @@ export default function BatchAndLog({
   const [batchResult, setBatchResult] = useState<BatchScanResponse | null>(null)
 
   const [logPath, setLogPath] = useState('logs/access.log')
-  const [monitor, setMonitor] = useState<MonitorStatus | null>(null)
   const [monitorBusy, setMonitorBusy] = useState(false)
   const [logLines, setLogLines] = useState(SAMPLE_LOG)
   const [logLoading, setLogLoading] = useState(false)
   const [logMessage, setLogMessage] = useState<string | null>(null)
   const [logError, setLogError] = useState<string | null>(null)
-
-  const refreshMonitor = useCallback(async () => {
-    try { setMonitor(await getMonitorStatus()) } catch { /* ignore transient error */ }
-  }, [])
-
-  useEffect(() => {
-    void refreshMonitor()
-    const intervalMs = monitor?.running ? 1500 : 5000
-    const id = window.setInterval(() => void refreshMonitor(), intervalMs)
-    return () => {
-      window.clearInterval(id)
-    }
-  }, [refreshMonitor, monitor?.running])
 
   useEffect(() => () => abortRef.current?.abort(), [])
 
@@ -190,7 +180,7 @@ export default function BatchAndLog({
     setLogError(null)
     try {
       const status = monitor?.running ? await postMonitorStop() : await postMonitorStart(logPath)
-      setMonitor(status)
+      onMonitorChanged()
       if (status.last_error) setLogError(status.last_error)
     } catch (err) {
       setLogError((err as Error).message)
