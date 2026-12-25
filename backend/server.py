@@ -34,40 +34,88 @@ _REQUIRED_APT = [
     ("multipart", "python3-multipart"),
     ("httpx", "python3-httpx"),
     ("cryptography", "python3-cryptography"),
-    ("xgboost", "xgboost"),
 ]
+
+
+def _needs_xgboost_install() -> bool:
+    """Return True if xgboost is missing or older than v2 (incompatible with joblib artifacts)."""
+    if importlib.util.find_spec("xgboost") is None:
+        return True
+    from importlib.metadata import PackageNotFoundError, version
+
+    for dist_name in ("xgboost-cpu", "xgboost"):
+        try:
+            major = int(version(dist_name).split(".", 1)[0])
+            return major < 2
+        except PackageNotFoundError:
+            continue
+        except Exception:
+            return False
+    return False
+
+
+def _ensure_xgboost_via_pip(env: dict[str, str], can_apt: bool) -> None:
+    """Install xgboost-cpu==2.1.4 via pip without touching apt-managed numpy/scipy."""
+    import platform
+
+    if importlib.util.find_spec("pip") is None and can_apt:
+        subprocess.run(["apt-get", "update", "-qq"], env=env, check=False)
+        subprocess.run(
+            ["apt-get", "install", "-y", "--no-install-recommends", "python3-pip"],
+            env=env,
+            check=True,
+        )
+        importlib.invalidate_caches()
+
+    if importlib.util.find_spec("pip") is None:
+        raise RuntimeError(
+            "Missing Python package: xgboost-cpu==2.1.4. Install via `pip install -r requirements.txt`."
+        )
+
+    pkg = "xgboost==2.1.4" if platform.system() == "Darwin" else "xgboost-cpu==2.1.4"
+    print(f"[SQL-Sniffer] Installing {pkg} via pip...", flush=True)
+    cmd = [sys.executable, "-m", "pip", "install", "--no-deps", "--no-cache-dir", pkg]
+    if sys.prefix == sys.base_prefix and can_apt:
+        cmd.insert(4, "--break-system-packages")
+    subprocess.run(cmd, check=True)
+    importlib.invalidate_caches()
 
 
 def _ensure_runtime_deps() -> None:
     """Install missing Python backend dependencies automatically on a fresh container."""
     missing = [pkg for mod, pkg in _REQUIRED_APT if importlib.util.find_spec(mod) is None]
-    if not missing:
+    need_xgb = _needs_xgboost_install()
+    if not missing and not need_xgb:
         return
 
-    print(f"[SQL-Sniffer] Missing Python packages ({', '.join(missing)}); installing...", flush=True)
     env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
-    if shutil.which("apt-get") and os.geteuid() == 0:
-        subprocess.run(["apt-get", "update", "-qq"], env=env, check=False)
-        subprocess.run(
-            ["apt-get", "install", "-y", "--no-install-recommends", *missing],
-            env=env,
-            check=True,
-        )
-        importlib.invalidate_caches()
-        return
+    can_apt = bool(shutil.which("apt-get") and os.geteuid() == 0)
 
-    req_file = Path(__file__).resolve().parents[1] / "requirements.txt"
-    if importlib.util.find_spec("pip") is not None and req_file.exists():
-        subprocess.run(
-            [sys.executable, "-m", "pip", "install", "--no-cache-dir", "-r", str(req_file)],
-            check=True,
-        )
-        importlib.invalidate_caches()
-        return
+    if missing:
+        print(f"[SQL-Sniffer] Missing Python packages ({', '.join(missing)}); installing...", flush=True)
+        if can_apt:
+            subprocess.run(["apt-get", "update", "-qq"], env=env, check=False)
+            subprocess.run(
+                ["apt-get", "install", "-y", "--no-install-recommends", *missing],
+                env=env,
+                check=True,
+            )
+            importlib.invalidate_caches()
+        else:
+            req_file = Path(__file__).resolve().parents[1] / "requirements.txt"
+            if importlib.util.find_spec("pip") is not None and req_file.exists():
+                subprocess.run(
+                    [sys.executable, "-m", "pip", "install", "--no-cache-dir", "-r", str(req_file)],
+                    check=True,
+                )
+                importlib.invalidate_caches()
+                return
+            raise RuntimeError(
+                f"Missing Python packages: {', '.join(missing)}. Install via `pip install -r requirements.txt`."
+            )
 
-    raise RuntimeError(
-        f"Missing Python packages: {', '.join(missing)}. Install via `pip install -r requirements.txt`."
-    )
+    if need_xgb:
+        _ensure_xgboost_via_pip(env, can_apt)
 
 
 _ensure_runtime_deps()

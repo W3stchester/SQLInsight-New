@@ -50,7 +50,7 @@ MODEL_FILENAMES = (
     "random_forest.joblib",
     "xgboost.joblib",
 )
-TOP_ARTIFACT_FILES = ("metrics.json", "external_benchmarks.json", "thesis_tables.md")
+TOP_ARTIFACT_FILES = ("metrics.json", "external_benchmarks.json")
 OPTIONAL_TOP_FILES = ("train_norm.joblib",)
 
 _SAFE_NAME_RE = re.compile(r"[^\w.\- ()]+", re.UNICODE)
@@ -161,28 +161,81 @@ def ensure_default_backup() -> None:
     _copy_artifact_bundle(ARTIFACTS_DIR, DEFAULT_BACKUP_DIR, remove_train_norm_if_missing=True)
 
 
+def _entry_from_profile_dir(pdir: Path, fallback_id: str) -> dict[str, Any] | None:
+    """Reconstruct a profile index entry from on-disk profile.json + metrics.json."""
+    if not ((pdir / "metrics.json").exists() and (pdir / "models" / "vectorizer.joblib").exists()):
+        return None
+    meta = _read_json_safe(pdir / "profile.json") or {}
+    m = _read_json_safe(pdir / "metrics.json")
+    ds = (m or {}).get("dataset") if isinstance(m, dict) else None
+    dataset_file = str(meta.get("dataset_file") or (ds or {}).get("file") or "custom_dataset.csv")
+    name = sanitize_profile_name(meta.get("name"), fallback=dataset_file)
+    created_at = str(
+        meta.get("created_at")
+        or (m or {}).get("generated_at")
+        or datetime.fromtimestamp((pdir / "metrics.json").stat().st_mtime, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    )
+    return {
+        "id": fallback_id,
+        "name": name,
+        "dataset_file": dataset_file,
+        "unique_rows": (ds or {}).get("unique_rows") if isinstance(ds, dict) else meta.get("unique_rows"),
+        "train_size": (ds or {}).get("train_size") if isinstance(ds, dict) else meta.get("train_size"),
+        "test_size": (ds or {}).get("test_size") if isinstance(ds, dict) else meta.get("test_size"),
+        "best_f1": _best_f1_from_metrics(m) if m else meta.get("best_f1"),
+        "created_at": created_at,
+    }
+
+
 def _read_index() -> dict[str, Any]:
     data = _read_json_safe(PROFILES_INDEX_PATH)
-    if not data:
-        return {"active_profile_id": DEFAULT_PROFILE_ID, "profiles": []}
-    profiles = data.get("profiles")
-    if not isinstance(profiles, list):
-        profiles = []
-    # Filter to valid on-disk directories only
-    valid_profiles: list[dict[str, Any]] = []
-    for entry in profiles:
+    dirty = data is None
+    raw_profiles = data.get("profiles") if isinstance(data, dict) else []
+    if not isinstance(raw_profiles, list):
+        raw_profiles = []
+        dirty = True
+
+    # 1. Keep valid indexed entries
+    valid_by_id: dict[str, dict[str, Any]] = {}
+    for entry in raw_profiles:
         if not isinstance(entry, dict):
+            dirty = True
             continue
         pid = str(entry.get("id") or "")
         if not _PROFILE_ID_RE.match(pid):
+            dirty = True
             continue
         pdir = PROFILES_ROOT / pid
         if (pdir / "metrics.json").exists() and (pdir / "models" / "vectorizer.joblib").exists():
-            valid_profiles.append(entry)
-    active_id = str(data.get("active_profile_id") or DEFAULT_PROFILE_ID)
-    if active_id != DEFAULT_PROFILE_ID and not any(p["id"] == active_id for p in valid_profiles):
+            valid_by_id[pid] = entry
+        else:
+            dirty = True
+
+    # 2. Self-heal: discover any valid on-disk custom profile folder missing from index.json
+    if PROFILES_ROOT.is_dir():
+        for child in sorted(PROFILES_ROOT.iterdir()):
+            if not child.is_dir() or not _PROFILE_ID_RE.match(child.name):
+                continue
+            if child.name in valid_by_id:
+                continue
+            recovered = _entry_from_profile_dir(child, child.name)
+            if recovered is not None:
+                valid_by_id[child.name] = recovered
+                dirty = True
+
+    valid_profiles = list(valid_by_id.values())
+    active_id = str((data or {}).get("active_profile_id") or DEFAULT_PROFILE_ID)
+    if active_id != DEFAULT_PROFILE_ID and active_id not in valid_by_id:
         active_id = DEFAULT_PROFILE_ID
-    return {"active_profile_id": active_id, "profiles": valid_profiles}
+        dirty = True
+
+    result = {"active_profile_id": active_id, "profiles": valid_profiles}
+    if dirty and PROFILES_ROOT.is_dir():
+        try:
+            _save_index(result)
+        except OSError:
+            pass
+    return result
 
 
 def _save_index(index: dict[str, Any]) -> None:
@@ -419,7 +472,10 @@ class CustomTrainingManager:
                     "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 }
 
+                _write_json_atomic(profile_dir / "profile.json", entry)
+
                 index = _read_index()
+                index["profiles"] = [p for p in index["profiles"] if p.get("id") != profile_id]
                 index["profiles"].append(entry)
                 index["active_profile_id"] = profile_id
                 _save_index(index)
@@ -541,6 +597,9 @@ class CustomTrainingManager:
             if entry is None:
                 raise FileNotFoundError("Saved training profile not found.")
             entry["name"] = cleaned
+            profile_dir = _ensure_confined(PROFILES_ROOT / profile_id, PROFILES_ROOT)
+            if profile_dir.is_dir():
+                _write_json_atomic(profile_dir / "profile.json", entry)
             _save_index(index)
             if self._state.get("saved_profile_id") == profile_id:
                 self._state["profile_name"] = cleaned

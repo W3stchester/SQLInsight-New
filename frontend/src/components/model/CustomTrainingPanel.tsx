@@ -53,8 +53,8 @@ export default function CustomTrainingPanel({
   const [cancelling, setCancelling] = useState(false)
   const [switching, setSwitching] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const [editingName, setEditingName] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<TrainingProfile | null>(null)
+  const [editingProfileId, setEditingProfileId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
   const [savingName, setSavingName] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
@@ -112,13 +112,26 @@ export default function CustomTrainingPanel({
   ]
   const activeProfileId = job?.active_profile_id ?? (isCustomDataset ? '' : 'default')
   const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? profiles[0]
+  const customProfiles = profiles.filter((p) => !p.is_default)
   const isCustomActive = !activeProfile.is_default
+  const editingProfile = editingProfileId
+    ? customProfiles.find((p) => p.id === editingProfileId) ?? null
+    : null
+
+  useEffect(() => {
+    if (!deleteTarget) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !deleting) setDeleteTarget(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [deleteTarget, deleting])
 
   async function handleSelectProfile(nextId: string) {
     if (!nextId || nextId === activeProfileId || busyAny) return
     setSwitching(true)
-    setConfirmDelete(false)
-    setEditingName(false)
+    setDeleteTarget(null)
+    setEditingProfileId(null)
     setLocalError(null)
     setLocalMessage(null)
     try {
@@ -126,7 +139,11 @@ export default function CustomTrainingPanel({
       prevStatusRef.current = next.status
       setJob(next)
       const label = next.profiles.find((p) => p.id === next.active_profile_id)?.name ?? nextId
-      setLocalMessage(`Switched active models to "${label}".`)
+      setLocalMessage(
+        next.active_profile_id === 'default'
+          ? `Switched active models to "${label}". All saved custom datasets remain intact.`
+          : `Switched active models to "${label}".`,
+      )
       onModelChanged?.()
     } catch (err) {
       setLocalError((err as Error).message || 'Failed to switch training profile.')
@@ -135,15 +152,16 @@ export default function CustomTrainingPanel({
     }
   }
 
-  function startRename() {
-    if (activeProfile.is_default) return
-    setConfirmDelete(false)
-    setRenameDraft(activeProfile.name)
-    setEditingName(true)
+  function startRename(target: TrainingProfile) {
+    if (target.is_default) return
+    setDeleteTarget(null)
+    setRenameDraft(target.name)
+    setEditingProfileId(target.id)
     setLocalError(null)
   }
 
   async function handleSaveRename() {
+    if (!editingProfile) return
     const trimmed = renameDraft.trim()
     if (!trimmed) {
       setLocalError('Profile name cannot be empty.')
@@ -153,10 +171,10 @@ export default function CustomTrainingPanel({
     setLocalError(null)
     setLocalMessage(null)
     try {
-      const next = await renameTrainingProfile(activeProfile.id, trimmed)
+      const next = await renameTrainingProfile(editingProfile.id, trimmed)
       prevStatusRef.current = next.status
       setJob(next)
-      setEditingName(false)
+      setEditingProfileId(null)
       setLocalMessage(`Saved profile name as "${trimmed}".`)
     } catch (err) {
       setLocalError((err as Error).message || 'Failed to rename training profile.')
@@ -165,19 +183,25 @@ export default function CustomTrainingPanel({
     }
   }
 
-  async function handleDeleteActive() {
-    if (activeProfile.is_default) return
-    const deletedName = activeProfile.name
+  async function handleConfirmDelete() {
+    if (!deleteTarget || deleteTarget.is_default) return
+    const target = deleteTarget
+    const wasActive = target.id === activeProfileId
     setDeleting(true)
     setLocalError(null)
     setLocalMessage(null)
     try {
-      const next = await deleteTrainingProfile(activeProfile.id)
+      const next = await deleteTrainingProfile(target.id)
       prevStatusRef.current = next.status
       setJob(next)
-      setConfirmDelete(false)
-      setLocalMessage(`Deleted "${deletedName}" and switched to Default.`)
-      onModelChanged?.()
+      setDeleteTarget(null)
+      if (editingProfileId === target.id) setEditingProfileId(null)
+      setLocalMessage(
+        wasActive
+          ? `Deleted "${target.name}" and switched active models to Default.`
+          : `Deleted "${target.name}". Your active profile was left unchanged.`,
+      )
+      if (wasActive) onModelChanged?.()
     } catch (err) {
       setLocalError((err as Error).message || 'Failed to delete training profile.')
     } finally {
@@ -193,8 +217,8 @@ export default function CustomTrainingPanel({
     const chosenName = newProfileName.trim()
     setLocalError(null)
     setLocalMessage(null)
-    setConfirmDelete(false)
-    setEditingName(false)
+    setDeleteTarget(null)
+    setEditingProfileId(null)
     setDismissedJobId(null)
     setUploading(true)
     setUploadName(file.name)
@@ -262,7 +286,7 @@ export default function CustomTrainingPanel({
             Dataset &amp; Training Profiles
           </h3>
           <p className="mt-0.5 text-[12px] text-[#8b95a7]">
-            Switch between Default and saved runs, or upload any labeled CSV (no size limit) to auto-clean, split 80/20, and train all 5 models.
+            Switching back to Default keeps all saved custom runs intact. Upload any labeled CSV (no size limit) to auto-clean, split 80/20, and train all 5 models.
           </p>
         </div>
         <span className="font-mono text-[11.5px] text-[#8b95a7]">
@@ -293,12 +317,12 @@ export default function CustomTrainingPanel({
           {switching && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#38bdf8]" />}
         </div>
 
-        {isCustomActive && !editingName && !confirmDelete && !isRunning && !uploading && (
+        {isCustomActive && editingProfileId !== activeProfile.id && !isRunning && !uploading && (
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               disabled={busyAny}
-              onClick={startRename}
+              onClick={() => startRename(activeProfile)}
               aria-label={`Rename profile ${activeProfile.name}`}
               title="Rename saved profile"
               className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[rgba(148,163,184,0.2)] bg-[#0c1017] px-2.5 text-[12px] text-[#cbd5e1] transition hover:text-[#f1f5f9] disabled:opacity-45"
@@ -309,35 +333,13 @@ export default function CustomTrainingPanel({
             <button
               type="button"
               disabled={busyAny}
-              onClick={() => setConfirmDelete(true)}
+              onClick={() => setDeleteTarget(activeProfile)}
               aria-label={`Delete profile ${activeProfile.name}`}
               title="Delete saved profile"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[rgba(148,163,184,0.2)] bg-[#0c1017] text-[#94a3b8] transition hover:border-[rgba(244,63,94,0.4)] hover:text-rose-300 disabled:opacity-45"
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[rgba(244,63,94,0.28)] bg-rose-500/[0.06] px-2.5 text-[12px] text-rose-200 transition hover:border-[rgba(244,63,94,0.5)] hover:bg-rose-500/[0.12] disabled:opacity-45"
             >
               <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        )}
-
-        {confirmDelete && isCustomActive && (
-          <div className="flex items-center gap-1.5">
-            <span className="text-[12px] text-rose-200">Delete?</span>
-            <button
-              type="button"
-              disabled={deleting}
-              onClick={() => void handleDeleteActive()}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-rose-500/90 px-3 text-[12px] font-semibold text-white transition hover:bg-rose-400 disabled:opacity-50"
-            >
-              {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              <span>Confirm</span>
-            </button>
-            <button
-              type="button"
-              disabled={deleting}
-              onClick={() => setConfirmDelete(false)}
-              className="inline-flex h-9 items-center rounded-md border border-[rgba(148,163,184,0.2)] bg-[#0c1017] px-2.5 text-[12px] text-[#94a3b8] transition hover:text-[#f1f5f9]"
-            >
-              Keep
+              <span className="hidden sm:inline">Delete</span>
             </button>
           </div>
         )}
@@ -373,10 +375,10 @@ export default function CustomTrainingPanel({
       </div>
 
       {/* Inline Save / Rename row */}
-      {editingName && isCustomActive && (
+      {editingProfile && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-[rgba(56,189,248,0.2)] bg-[#0c1017] px-3 py-2">
           <label htmlFor="rename-profile-input" className="text-[12px] text-[#94a3b8]">
-            Save name:
+            Rename “{editingProfile.name}”:
           </label>
           <input
             id="rename-profile-input"
@@ -387,7 +389,7 @@ export default function CustomTrainingPanel({
             onChange={(e) => setRenameDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') void handleSaveRename()
-              if (e.key === 'Escape') setEditingName(false)
+              if (e.key === 'Escape') setEditingProfileId(null)
             }}
             className="h-8 min-w-[180px] flex-1 rounded border border-[rgba(148,163,184,0.22)] bg-[#111827] px-2.5 text-[12.5px] text-[#f1f5f9] outline-none focus:border-[rgba(96,165,250,0.6)]"
           />
@@ -403,11 +405,92 @@ export default function CustomTrainingPanel({
           <button
             type="button"
             disabled={savingName}
-            onClick={() => setEditingName(false)}
+            onClick={() => setEditingProfileId(null)}
             className="inline-flex h-8 items-center rounded border border-[rgba(148,163,184,0.2)] px-2.5 text-[12px] text-[#94a3b8] transition hover:text-[#f1f5f9]"
           >
             Cancel
           </button>
+        </div>
+      )}
+
+      {/* Always-visible saved custom datasets list (persists even when Default is active) */}
+      {customProfiles.length > 0 && (
+        <div className="overflow-hidden rounded-md border border-[rgba(148,163,184,0.14)] bg-[#0c1017]/80">
+          <div className="flex items-center justify-between border-b border-[rgba(148,163,184,0.1)] px-3 py-1.5 text-[11px] font-medium uppercase tracking-[0.04em] text-[#8b95a7]">
+            <span>Saved Custom Datasets ({customProfiles.length})</span>
+            <span className="font-normal normal-case tracking-normal text-[#647084]">
+              Kept safely when switching to Default
+            </span>
+          </div>
+          <div className="divide-y divide-[rgba(148,163,184,0.08)]">
+            {customProfiles.map((p) => {
+              const isRowActive = p.id === activeProfileId
+              return (
+                <div
+                  key={p.id}
+                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[12px]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span className="truncate font-semibold text-[#f1f5f9]">{p.name}</span>
+                      {isRowActive && (
+                        <span className="font-mono text-[10.5px] font-medium text-[#7dd3fc]">
+                          Active
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[11px] text-[#8b95a7]">
+                      <span className="truncate">{p.dataset_file}</span>
+                      {typeof p.unique_rows === 'number' && (
+                        <>
+                          <span aria-hidden="true" className="text-[#334155]">·</span>
+                          <span className="tabular-nums">{p.unique_rows.toLocaleString()} rows</span>
+                        </>
+                      )}
+                      {typeof p.best_f1 === 'number' && (
+                        <>
+                          <span aria-hidden="true" className="text-[#334155]">·</span>
+                          <span className="tabular-nums text-[#6ee7b7]">F1 {p.best_f1.toFixed(1)}%</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {!isRowActive && (
+                      <button
+                        type="button"
+                        disabled={busyAny}
+                        onClick={() => void handleSelectProfile(p.id)}
+                        className="inline-flex h-7 items-center rounded border border-[rgba(56,189,248,0.3)] bg-[#3b82f6]/10 px-2.5 text-[11.5px] font-medium text-[#bae6fd] transition hover:bg-[#3b82f6]/20 disabled:opacity-45"
+                      >
+                        Use
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={busyAny}
+                      onClick={() => startRename(p)}
+                      aria-label={`Rename ${p.name}`}
+                      className="inline-flex h-7 items-center gap-1 rounded border border-[rgba(148,163,184,0.18)] px-2 text-[11.5px] text-[#cbd5e1] transition hover:text-[#f1f5f9] disabled:opacity-45"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      <span>Rename</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyAny}
+                      onClick={() => setDeleteTarget(p)}
+                      aria-label={`Delete ${p.name}`}
+                      className="inline-flex h-7 items-center gap-1 rounded border border-[rgba(244,63,94,0.28)] bg-rose-500/[0.06] px-2 text-[11.5px] text-rose-200 transition hover:border-[rgba(244,63,94,0.5)] hover:bg-rose-500/[0.14] disabled:opacity-45"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      <span>Delete</span>
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
         </div>
       )}
 
@@ -533,10 +616,10 @@ export default function CustomTrainingPanel({
               <AlertCircle className="h-3.5 w-3.5 shrink-0" />
             )}
             <span>{job.detail || job.error || job.stage}</span>
-            {job.status === 'completed' && isCustomActive && !editingName && (
+            {job.status === 'completed' && isCustomActive && editingProfileId !== activeProfile.id && (
               <button
                 type="button"
-                onClick={startRename}
+                onClick={() => startRename(activeProfile)}
                 className="font-medium text-[#7dd3fc] underline underline-offset-2 transition hover:text-[#bae6fd]"
               >
                 Rename
@@ -585,6 +668,61 @@ export default function CustomTrainingPanel({
           >
             <X className="h-3.5 w-3.5" />
           </button>
+        </div>
+      )}
+
+      {/* Confirmation modal for deleting a saved custom dataset */}
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
+          onClick={() => {
+            if (!deleting) setDeleteTarget(null)
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-profile-dialog-title"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-lg border border-[rgba(244,63,94,0.3)] bg-[#111827] p-5 shadow-2xl"
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[rgba(244,63,94,0.3)] bg-rose-500/10 text-rose-300">
+                <Trash2 className="h-4 w-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h4 id="delete-profile-dialog-title" className="text-[14px] font-semibold text-[#f1f5f9]">
+                  Delete saved dataset “{deleteTarget.name}”?
+                </h4>
+                <p className="mt-1.5 text-[12.5px] leading-relaxed text-[#94a3b8]">
+                  This permanently removes the saved models and metrics trained on{' '}
+                  <span className="font-mono text-[#e2e8f0]">{deleteTarget.dataset_file}</span>.
+                  {deleteTarget.id === activeProfileId
+                    ? ' Because it is currently active, all 5 models will automatically switch back to Default.'
+                    : ' Your currently active profile will not be affected.'}
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className="inline-flex h-9 items-center rounded-md border border-[rgba(148,163,184,0.2)] bg-[#0c1017] px-3.5 text-[12.5px] font-medium text-[#cbd5e1] transition hover:text-[#f1f5f9] disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void handleConfirmDelete()}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-rose-600 px-3.5 text-[12.5px] font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50"
+              >
+                {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>Confirm Delete</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

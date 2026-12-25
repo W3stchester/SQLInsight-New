@@ -559,8 +559,7 @@ def main() -> None:
         "figures": figures,
     }
     METRICS_PATH.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
-    _write_thesis_tables(metrics)
-    print(f"Done in {time.time() - t0:.1f}s -> {METRICS_PATH}, {TABLES_PATH}, {len(figures)} figures")
+    print(f"Done in {time.time() - t0:.1f}s -> {METRICS_PATH}, {len(figures)} figures")
 
 
 if __name__ == "__main__":

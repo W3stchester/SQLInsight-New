@@ -58,7 +58,6 @@ from ml.train_model import (  # noqa: E402
     _file_kb,
     _mean_std,
     _measure_latency_ms,
-    _write_thesis_tables,
 )
 
 CSV_READ_CHUNK = 10_000
@@ -602,19 +601,6 @@ def run_custom_training(csv_path: Path, display_name: str, out_dir: Path) -> Non
         json.dumps(ext_payload, indent=2, ensure_ascii=False), encoding="utf-8",
     )
     joblib.dump(full_train_norm, out_dir / "train_norm.joblib", compress=3)
-
-    if group_evaluation is not None:
-        try:
-            # Render thesis tables into staging directory
-            import ml.train_model as tm
-            orig_tables = tm.TABLES_PATH
-            tm.TABLES_PATH = out_dir / "thesis_tables.md"
-            try:
-                _write_thesis_tables(metrics)
-            finally:
-                tm.TABLES_PATH = orig_tables
-        except Exception:
-            pass
 
     elapsed_s = round(time.time() - t0, 1)
     _emit({
